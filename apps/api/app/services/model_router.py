@@ -68,11 +68,81 @@ class ModelRouter:
         return {row.provider: decrypt_secret(row.encrypted_api_key) for row in rows}
 
     async def complete(self, provider: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None) -> str:
-        """Non-streaming completion."""
-        chunks = []
-        async for chunk in self.stream(provider, model, messages, temperature=temperature, response_format=response_format):
-            chunks.append(chunk)
-        return "".join(chunks)
+        """Non-streaming completion. Uses a single HTTP request (stream=False) for speed."""
+        if provider == "mock":
+            return "".join([c async for c in self._mock_stream(messages)])
+
+        all_keys = self._get_all_keys()
+        providers_to_try = [provider]
+        for fb in FALLBACK_CHAIN:
+            if fb != provider and fb in all_keys:
+                providers_to_try.append(fb)
+
+        last_error_msg = None
+        for prov_idx, prov in enumerate(providers_to_try):
+            api_key = all_keys.get(prov)
+            if not api_key:
+                continue
+            prov_model = model if prov == provider else PROVIDER_DEFAULT_MODEL.get(prov, model)
+            log.info(f"Trying provider {prov}/{prov_model} (attempt {prov_idx + 1}/{len(providers_to_try)})")
+
+            if prov == "anthropic":
+                # Anthropic needs special handling — fall back to streaming
+                chunks = []
+                try:
+                    async for chunk in self._retry_anthropic_stream(api_key, prov_model, messages, temperature=temperature, response_format=response_format):
+                        chunks.append(chunk)
+                    return "".join(chunks)
+                except ProviderError as e:
+                    last_error_msg = str(e)
+                    log.warning(f"Provider {prov} failed: {e}")
+                    continue
+
+            url = PROVIDER_URLS.get(prov)
+            if not url:
+                continue
+
+            headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+            if "openrouter.ai" in url:
+                settings = get_settings()
+                headers["HTTP-Referer"] = settings.openrouter_referer
+                headers["X-Title"] = "BrandStack Studio"
+
+            body: dict = {"model": prov_model, "messages": messages, "temperature": temperature, "stream": False}
+            if response_format:
+                body["response_format"] = response_format
+
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(connect=10, read=120, write=30, pool=10)) as client:
+                    resp = await client.post(url, headers=headers, json=body)
+                    if resp.status_code == 429:
+                        retry_after = float(resp.headers.get("Retry-After", "5"))
+                        raise RateLimitError(resp.text[:300], retry_after)
+                    if resp.status_code >= 400:
+                        last_error_msg = f"API error {resp.status_code}: {resp.text[:300]}"
+                        log.warning(f"Provider {prov} failed: {last_error_msg}")
+                        continue
+                    data = resp.json()
+                    choices = data.get("choices", [])
+                    if not choices:
+                        last_error_msg = "No choices in response"
+                        continue
+                    content = choices[0].get("message", {}).get("content", "") or ""
+                    if content:
+                        return content
+                    last_error_msg = "Empty content in response"
+            except RateLimitError as e:
+                last_error_msg = str(e)
+                log.warning(f"Provider {prov} rate limited: {e}")
+                continue
+            except (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError) as e:
+                last_error_msg = str(e)
+                log.warning(f"Provider {prov} connection error: {e}")
+                continue
+
+        if last_error_msg:
+            return f"All providers failed. Last error: {last_error_msg}"
+        return "No available providers with API keys. Add a key in Settings or use mock mode."
 
     async def complete_with_tools(
         self,
