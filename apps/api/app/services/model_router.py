@@ -113,7 +113,7 @@ class ModelRouter:
                 body["response_format"] = response_format
 
             try:
-                async with httpx.AsyncClient(timeout=httpx.Timeout(connect=10, read=120, write=30, pool=10)) as client:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(connect=10, read=300, write=30, pool=10)) as client:
                     resp = await client.post(url, headers=headers, json=body)
                     if resp.status_code == 429:
                         retry_after = float(resp.headers.get("Retry-After", "5"))
