@@ -134,9 +134,17 @@ async def chat(project_id: int, payload: ChatRequest, db: Session = Depends(get_
             agent=payload.agent,
             workflow_step=payload.workflow_step,
         )
-    except Exception:
+    except Exception as e:
+        import logging
+        logging.getLogger("brandstack").error(f"record_llm_usage failed: {e}", exc_info=True)
         db.rollback()
 
-    db.add(ChatMessage(project_id=project.id, user_id=user.id, role="assistant", content=response, provider=payload.provider, model=payload.model, agent=payload.agent, workflow_step=payload.workflow_step, thread_id=payload.thread_id))
-    db.commit()
+    try:
+        db.add(ChatMessage(project_id=project.id, user_id=user.id, role="assistant", content=response, provider=payload.provider, model=payload.model, agent=payload.agent, workflow_step=payload.workflow_step, thread_id=payload.thread_id))
+        db.commit()
+    except Exception as e:
+        import logging
+        logging.getLogger("brandstack").error(f"Failed to save assistant message: {e}", exc_info=True)
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save response: {e}")
     return ChatResponse(response=response, provider=payload.provider, model=payload.model, agent=payload.agent, workflow_step=payload.workflow_step)
