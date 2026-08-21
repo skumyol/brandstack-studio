@@ -36,4 +36,4 @@ EXPOSE 4567
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
     CMD wget --no-verbose --tries=1 --spider http://localhost:4567/ || exit 1
 
-CMD ["pnpm", "start", "--", "-p", "4567"]
+CMD ["pnpm", "start"]
