@@ -10,7 +10,7 @@ services:
       - CORS_ORIGINS=https://design.skumyol.com,http://localhost:4567
       - OPENROUTER_REFERER=https://design.skumyol.com
     volumes:
-      - brandstack_db:/app/brandstack.db
+      - brandstack_data:/app/data
       - brandstack_uploads:/app/uploads
     restart: unless-stopped
     healthcheck:
@@ -43,5 +43,5 @@ services:
       start_period: 15s
 
 volumes:
-  brandstack_db:
+  brandstack_data:
   brandstack_uploads:
