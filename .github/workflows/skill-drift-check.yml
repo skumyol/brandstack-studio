@@ -1,0 +1,29 @@
+name: Skill Drift Check
+
+on:
+  pull_request:
+    paths:
+      - 'brandstack_back/commands/**'
+      - 'brandstack-studio-repo/apps/api/app/services/prompts.py'
+      - 'brandstack-studio-repo/packages/hermes-skills/**'
+      - 'brandstack-studio-repo/scripts/generate_workflow_knowledge.py'
+  push:
+    branches: [main]
+    paths:
+      - 'brandstack_back/commands/**'
+      - 'brandstack-studio-repo/apps/api/app/services/prompts.py'
+      - 'brandstack-studio-repo/packages/hermes-skills/**'
+
+jobs:
+  drift-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run skill drift check
+        working-directory: brandstack-studio-repo
+        run: python scripts/generate_workflow_knowledge.py --check

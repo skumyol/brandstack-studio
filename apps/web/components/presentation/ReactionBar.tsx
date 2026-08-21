@@ -1,0 +1,2 @@
+"use client";
+export function ReactionBar({ onReact, onRaiseHand }: { onReact: (reaction: string) => void; onRaiseHand: () => void }) { return <div className="flex gap-2 rounded-full bg-white/85 p-2 shadow"><button onClick={() => onReact("thumbs_up")}>👍</button><button onClick={() => onReact("love")}>❤️</button><button onClick={() => onReact("question")}>❓</button><button onClick={() => onReact("clap")}>👏</button><button className="ml-2 px-2 text-xs" onClick={onRaiseHand}>Raise hand</button></div>; }

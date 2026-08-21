@@ -1,0 +1,10 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body { background: #F6F1EA; color: #242321; }
+.studio-card { @apply rounded-2xl border border-line bg-white/65 shadow-studio backdrop-blur; }
+.studio-button { @apply rounded-full bg-ink px-4 py-2 text-sm text-paper hover:opacity-90 transition; }
+.studio-button-secondary { @apply rounded-full border border-line px-4 py-2 text-sm hover:bg-stonepanel transition; }
+.input { @apply w-full rounded-xl border border-line bg-white/70 px-3 py-2 text-sm outline-none focus:border-accent; }
+.label { @apply text-xs uppercase tracking-[0.14em] text-muted; }

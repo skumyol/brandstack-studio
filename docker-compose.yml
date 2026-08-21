@@ -1,0 +1,47 @@
+services:
+  api:
+    build: ./apps/api
+    container_name: brandstack-api
+    ports:
+      - "9876:8765"
+    env_file:
+      - ./apps/api/.env
+    environment:
+      - CORS_ORIGINS=https://design.skumyol.com,http://localhost:4567
+      - OPENROUTER_REFERER=https://design.skumyol.com
+    volumes:
+      - brandstack_db:/app/brandstack.db
+      - brandstack_uploads:/app/uploads
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8765/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        - NEXT_PUBLIC_API_BASE_URL=/api
+    container_name: brandstack-web
+    ports:
+      - "4567:4567"
+    environment:
+      - NEXT_PUBLIC_API_BASE_URL=/api
+      - BACKEND_INTERNAL_URL=http://api:8765
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:4567/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  brandstack_db:
+  brandstack_uploads:

@@ -1,0 +1,150 @@
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
+
+export function getToken() {
+  return null;
+}
+export function setToken(_token: string) {}
+export function clearToken() {}
+
+export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json", ...((options.headers as Record<string, string>) || {}) };
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: "include" });
+  if (!res.ok) throw new Error(await res.text());
+  const ct = res.headers.get("content-type") || "";
+  if (ct.includes("application/json")) return res.json();
+  return res.text() as T;
+}
+
+export type Project = { id: number; name: string; project_type: string; market: string; client_name: string; operator_name: string; stage: string; status: string; org_id?: number | null; style_profile_id?: number | null };
+export type WorkflowStatus = "blocked" | "not_started" | "active" | "completed" | "skipped";
+export type WorkflowStep = { id: number; step_key: string; label: string; status: WorkflowStatus; order_index: number };
+export type OutputDocument = { id: number; project_id: number; title: string; output_type: string; content_markdown: string; status: string; version: number; agent_id: string; model_id: string };
+export type OutputVersion = { id: number; output_document_id: number; version: number; content_markdown: string; created_at: string };
+export type ModelInfo = { provider: string; model: string; label: string; good_for: string[] };
+export type ChatMessageOut = { id: number; role: string; content: string; provider: string; model: string; agent: string; workflow_step: string; thread_id: number };
+export type ChatThread = { id: number; project_id: number; workflow_step: string; title: string; is_archived: boolean; message_count: number; created_at: string; updated_at: string };
+
+export type Organization = { id: number; name: string; slug: string; created_at: string };
+export type OrgMember = { id: number; org_id: number; user_id: number; role: string; email: string; name: string; created_at: string };
+export type ClientAccessOut = { id: number; project_id: number; email: string; token: string; role: string; created_at: string; expires_at: string | null };
+export type ApprovalRecordOut = { id: number; output_document_id: number; user_id: number; action: string; comment: string; user_name: string; created_at: string };
+export type StyleProfile = { id: number; org_id: number; name: string; font: string; accent: string; grid: string; margin: number };
+export type ProjectTemplate = { id: number; org_id: number | null; name: string; project_type: string; workflow_steps_json: string | any[]; brief_template_json: string | any };
+
+export type ProjectSummary = {
+  id: number; name: string; project_type: string; stage: string; market: string; client_name: string;
+  progress_pct: number; completed_steps: number; total_steps: number; active_step: string | null;
+  output_count: number; message_count: number; last_activity: string | null; org_id: number | null;
+};
+
+export type DashboardStats = {
+  total_projects: number; total_outputs: number; total_messages: number; total_critiques: number;
+  projects_by_type: Record<string, number>;
+  projects: ProjectSummary[];
+};
+
+export type ProjectAnalytics = {
+  project_id: number; project_name: string; project_type: string; stage: string;
+  progress: { total_steps: number; completed_steps: number; percentage: number; active_step: { step_key: string; label: string } | null };
+  outputs: { total: number; by_type: Record<string, number>; by_status: Record<string, number> };
+  activity: { chat_messages: number; critiques: number; decisions: number; feedback: number; sources: number };
+  brief: { has_brief: boolean; version: number };
+  last_activity: string | null; created_at: string | null;
+};
+
+export type HermesStatus = { enabled: boolean; mode: string; streaming_mode: string };
+
+export async function getHermesStatus(): Promise<HermesStatus> {
+  return api<HermesStatus>("/hermes/status");
+}
+
+export type SourceMaterialOut = {
+  id: number;
+  project_id: number;
+  title: string;
+  source_type: string;
+  content: string;
+  url: string;
+  file_path: string;
+  mime_type: string;
+  file_size: number;
+};
+
+export async function uploadSourceMaterial(projectId: number, file: File, title?: string): Promise<SourceMaterialOut> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (title) formData.append("title", title);
+  const res = await fetch(`${API_BASE}/projects/${projectId}/source-materials/upload`, {
+    method: "POST",
+    body: formData,
+    credentials: "include",
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function deleteSourceMaterial(id: number): Promise<void> {
+  await api(`/source-materials/${id}`, { method: "DELETE" });
+}
+
+export type IntentClassifyOut = {
+  agent: string;
+  workflow_step: string;
+  method: string;
+};
+
+export async function classifyIntent(message: string, currentStep: string = ""): Promise<IntentClassifyOut> {
+  return api<IntentClassifyOut>("/intent/classify", {
+    method: "POST",
+    body: JSON.stringify({ message, current_step: currentStep }),
+  });
+}
+
+export async function askAIOnText(selectedText: string, instruction: string = "improve"): Promise<string> {
+  const res = await api<{ response: string }>("/outputs/ask-ai", {
+    method: "POST",
+    body: JSON.stringify({ selected_text: selectedText, instruction }),
+  });
+  return res.response;
+}
+
+export type PromptTemplateOut = {
+  id: number;
+  user_id: number;
+  name: string;
+  key: string;
+  version: number;
+  content: string;
+  is_active: boolean;
+  created_at: string;
+};
+
+export async function listPromptTemplates(key?: string): Promise<PromptTemplateOut[]> {
+  const qs = key ? `?key=${encodeURIComponent(key)}` : "";
+  return api<PromptTemplateOut[]>(`/prompt-templates${qs}`);
+}
+
+export async function createPromptTemplate(name: string, key: string, content: string): Promise<PromptTemplateOut> {
+  return api<PromptTemplateOut>("/prompt-templates", {
+    method: "POST",
+    body: JSON.stringify({ name, key, content }),
+  });
+}
+
+export async function deletePromptTemplate(id: number): Promise<void> {
+  await api(`/prompt-templates/${id}`, { method: "DELETE" });
+}
+
+export type BriefVersionOut = {
+  id: number;
+  brief_id: number;
+  version: number;
+  content_markdown: string;
+  content_json: string | Record<string, any>;
+  source: string;
+  created_at: string;
+};
+
+export async function listBriefVersions(projectId: number): Promise<BriefVersionOut[]> {
+  return api<BriefVersionOut[]>(`/projects/${projectId}/brief/versions`);
+}

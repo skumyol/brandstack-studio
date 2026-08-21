@@ -1,0 +1,48 @@
+services:
+  brandstack-api:
+    build:
+      context: ../..
+      dockerfile: docker/brandstack-api/Dockerfile
+    ports:
+      - "9876:8765"
+    env_file:
+      - ../../.env
+    environment:
+      - HERMES_ENABLED=true
+      - HERMES_BIN=hermes
+      - HERMES_DOCKER_CONTAINER=hermes-sidecar
+      - HERMES_HOME_ROOT=/data/hermes_homes
+    volumes:
+      - ../../data:/data
+      - /var/run/docker.sock:/var/run/docker.sock  # for docker exec
+    depends_on:
+      hermes-sidecar:
+        condition: service_healthy
+
+  brandstack-web:
+    build:
+      context: ../..
+      dockerfile: docker/brandstack-web/Dockerfile
+    ports:
+      - "4567:3000"
+    environment:
+      - NEXT_PUBLIC_API_BASE_URL=/api
+      - BACKEND_INTERNAL_URL=http://brandstack-api:8765
+    depends_on:
+      - brandstack-api
+
+  hermes-sidecar:
+    build:
+      context: ../../docker/hermes-sidecar
+      dockerfile: Dockerfile
+    volumes:
+      - ../../data/hermes_homes:/home/hermes/.hermes
+    tmpfs:
+      - /tmp:size=64m
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    # No ports exposed — accessed via docker exec from API container

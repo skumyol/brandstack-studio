@@ -1,0 +1,2 @@
+"use client";
+export function FeedbackActions({ onAction }: { onAction: (action: "approve"|"reject"|"comment") => void }) { return <div className="flex flex-wrap gap-2"><button className="rounded-full bg-green-100 px-3 py-1 text-xs text-green-800" onClick={()=>onAction("approve")}>Approve</button><button className="rounded-full bg-red-100 px-3 py-1 text-xs text-red-800" onClick={()=>onAction("reject")}>Reject</button><button className="studio-button-secondary px-3 py-1 text-xs" onClick={()=>onAction("comment")}>Comment</button></div>; }

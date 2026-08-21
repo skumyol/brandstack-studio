@@ -1,0 +1,235 @@
+/* BrandStack Studio — UXP Panel Styles
+   Dark theme matching InDesign's panel aesthetic */
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: "Adobe Clean", "Segoe UI", sans-serif;
+    font-size: 12px;
+    color: #e0e0e0;
+    background: #2a2a2a;
+    padding: 8px;
+}
+
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.hidden {
+    display: none !important;
+}
+
+/* Header */
+.panel-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f0f0f0;
+    margin-bottom: 4px;
+}
+
+.header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+}
+
+/* Form fields */
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.field label {
+    font-size: 11px;
+    color: #999;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"],
+select {
+    background: #1e1e1e;
+    border: 1px solid #444;
+    color: #e0e0e0;
+    padding: 5px 8px;
+    font-size: 12px;
+    border-radius: 3px;
+    width: 100%;
+}
+
+input:focus,
+select:focus {
+    border-color: #4a90d9;
+    outline: none;
+}
+
+/* Buttons */
+.btn {
+    padding: 6px 12px;
+    border: 1px solid #444;
+    border-radius: 3px;
+    font-size: 12px;
+    cursor: pointer;
+    background: #3a3a3a;
+    color: #e0e0e0;
+    transition: background 0.15s;
+    width: 100%;
+}
+
+.btn:hover {
+    background: #4a4a4a;
+}
+
+.btn:active {
+    background: #2e2e2e;
+}
+
+.btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.btn-primary {
+    background: #4a90d9;
+    border-color: #4a90d9;
+    color: #fff;
+    font-weight: 600;
+}
+
+.btn-primary:hover {
+    background: #5aa0e9;
+}
+
+.btn-small {
+    width: auto;
+    padding: 3px 10px;
+    font-size: 11px;
+}
+
+.btn-action {
+    text-align: left;
+    padding: 8px 12px;
+    margin-bottom: 4px;
+}
+
+.btn-action:hover {
+    border-color: #4a90d9;
+}
+
+/* Output list */
+.output-list {
+    background: #1e1e1e;
+    border: 1px solid #444;
+    border-radius: 3px;
+    padding: 6px;
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+.output-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 0;
+    font-size: 11px;
+}
+
+.output-item input[type="checkbox"] {
+    margin: 0;
+}
+
+.output-item .output-type {
+    color: #888;
+    font-size: 10px;
+    margin-left: 4px;
+}
+
+/* Status messages */
+.status {
+    font-size: 11px;
+    padding: 4px 0;
+    min-height: 16px;
+}
+
+.status.success {
+    color: #6fcf97;
+}
+
+.status.error {
+    color: #eb5757;
+}
+
+.status.info {
+    color: #4a90d9;
+}
+
+.muted {
+    color: #777;
+    font-size: 11px;
+    padding: 4px 0;
+}
+
+/* QA Report */
+.qa-report {
+    background: #1e1e1e;
+    border: 1px solid #444;
+    border-radius: 3px;
+    padding: 8px;
+    margin-top: 4px;
+}
+
+.qa-report h3 {
+    font-size: 12px;
+    margin-bottom: 6px;
+    color: #f0f0f0;
+}
+
+.qa-item {
+    padding: 3px 0;
+    font-size: 11px;
+    border-bottom: 1px solid #333;
+}
+
+.qa-item:last-child {
+    border-bottom: none;
+}
+
+.qa-pass {
+    color: #6fcf97;
+}
+
+.qa-fail {
+    color: #eb5757;
+}
+
+.qa-warn {
+    color: #f2c94c;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+    width: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: #1e1e1e;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #555;
+    border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #666;
+}

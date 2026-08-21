@@ -1,0 +1,916 @@
+"use client";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { api, ChatMessageOut, ChatThread, ModelInfo, getHermesStatus, classifyIntent } from "@/lib/api";
+import { Image as ImageIcon, Paperclip, Send, Square, Save, Plus, Trash2, MessageSquare, X, RotateCcw, Sparkles } from "lucide-react";
+import { UploadedFile, validateFile, processFile, formatFileSize } from "@/lib/upload";
+import { UploadPreview, DropZoneOverlay } from "./UploadPreview";
+import { MarkdownText } from "./MarkdownText";
+
+const agents = [
+  { id: "brand_strategist", label: "Brand Strategist", desc: "Positioning, architecture, strategy" },
+  { id: "hospitality_specialist", label: "Hospitality Specialist", desc: "Guest journey, operations, F&B" },
+  { id: "naming_director", label: "Naming Director", desc: "Name routes, taglines, bilingual" },
+  { id: "verbal_identity_writer", label: "Verbal Identity Writer", desc: "Refined copy, tone, client-ready text" },
+  { id: "experience_designer", label: "Experience Designer", desc: "Spatial, sensory, service design" },
+  { id: "client_partner", label: "Client Partner", desc: "Frame work for client approval" },
+  { id: "project_manager", label: "Project Manager", desc: "Scope, timeline, actions, decisions" },
+  { id: "red_team_critic", label: "Red Team Critic", desc: "Challenge weak logic, cliches, risks" },
+  { id: "hermes", label: "Hermes (Generalist)", desc: "Full-stack brand agent with skills + tools" },
+  { id: "auto", label: "Auto (Intent)", desc: "AI classifies your message and picks the right agent" },
+];
+
+const STEP_AGENT_MAP: Record<string, string> = {
+  intake: "brand_strategist",
+  context_analysis: "brand_strategist",
+  audience: "brand_strategist",
+  brand_opportunity: "brand_strategist",
+  positioning: "brand_strategist",
+  brand_story: "verbal_identity_writer",
+  pillars: "brand_strategist",
+  naming: "naming_director",
+  experience_blueprint: "experience_designer",
+  design_sensory_cues: "experience_designer",
+  visual_identity_brief: "brand_strategist",
+  deck_outline: "client_partner",
+  critique: "red_team_critic",
+  client_review: "client_partner",
+  client_email: "client_partner",
+  final_handover: "project_manager",
+};
+
+interface Message {
+  role: string;
+  content: string;
+  streaming?: boolean;
+  metadata?: {
+    provider?: string;
+    model?: string;
+    agent?: string;
+    validation?: { valid: boolean; errors: string[]; warnings: string[]; missing_sections: string[] };
+    critique?: { scores: Record<string, string>; critique: string };
+    regenerating?: boolean;
+    tool_calls?: { tool: string; args: Record<string, any>; status: "running" | "done"; result?: string }[];
+  };
+}
+
+export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: number; activeStep: string; onSaveOutput: (content: string) => Promise<void> }) {
+  const [provider, setProvider] = useState("auto");
+  const [model, setModel] = useState("auto");
+  const [agent, setAgent] = useState("brand_strategist");
+  const [availableModels, setAvailableModels] = useState<ModelInfo[]>([]);
+  const [message, setMessage] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [streaming, setStreaming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(null);
+  const [guidance, setGuidance] = useState<{ step_key: string; label: string; suggestion: string; suggestions?: string[]; context?: { has_brief: boolean; outputs_for_step: number; chats_for_step: number; next_step: { step_key: string; label: string } | null } } | null>(null);
+  const [showSearch, setShowSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<{ project_name: string; project_id: number; output_type: string; title: string; excerpt: string; score: number }[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [uploads, setUploads] = useState<UploadedFile[]>([]);
+  const [dragOver, setDragOver] = useState(false);
+  const [processingUpload, setProcessingUpload] = useState(false);
+  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<number | null>(null);
+  const [showThreadList, setShowThreadList] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{ type: "clear" | "delete"; threadId?: number } | null>(null);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [hermesEnabled, setHermesEnabled] = useState(false);
+  const [classifying, setClassifying] = useState(false);
+  const MESSAGE_PAGE_SIZE = 50;
+  const abortRef = useRef<(() => void) | null>(null);
+  const creatingThreadRef = useRef<string | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const dropZoneRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    api<ModelInfo[]>("/models")
+      .then(setAvailableModels)
+      .catch(() => {});
+    getHermesStatus()
+      .then(s => setHermesEnabled(s.enabled))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    // Abort any active stream when switching steps
+    if (abortRef.current) {
+      abortRef.current();
+      abortRef.current = null;
+      setStreaming(false);
+      setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+    }
+
+    // Load threads for this step, auto-create first thread if none
+    api<ChatThread[]>(`/projects/${projectId}/chat/threads?workflow_step=${activeStep}`)
+      .then(ts => {
+        setThreads(ts);
+        if (ts.length > 0) {
+          setActiveThreadId(ts[0].id);
+        } else {
+          // Auto-create first thread
+          const threadKey = `${projectId}:${activeStep}`;
+          if (creatingThreadRef.current === threadKey) return;
+          creatingThreadRef.current = threadKey;
+          api<ChatThread>(`/projects/${projectId}/chat/threads`, { method: "POST", body: JSON.stringify({ workflow_step: activeStep, title: "New Chat" }) })
+            .then(t => { setThreads([t]); setActiveThreadId(t.id); })
+            .catch(console.error)
+            .finally(() => { if (creatingThreadRef.current === threadKey) creatingThreadRef.current = null; });
+        }
+      })
+      .catch(console.error);
+  }, [projectId, activeStep]);
+
+  useEffect(() => {
+    if (activeThreadId === null) return;
+    api<ChatMessageOut[]>(`/projects/${projectId}/chat/messages?thread_id=${activeThreadId}&limit=${MESSAGE_PAGE_SIZE}`)
+      .then(msgs => {
+        setMessages(msgs.map(m => ({ role: m.role, content: m.content, metadata: { provider: m.provider, model: m.model, agent: m.agent } })));
+        setHasMoreMessages(msgs.length === MESSAGE_PAGE_SIZE);
+      })
+      .catch(console.error);
+  }, [projectId, activeThreadId]);
+
+  async function loadMoreMessages() {
+    if (activeThreadId === null) return;
+    try {
+      const more = await api<ChatMessageOut[]>(`/projects/${projectId}/chat/messages?thread_id=${activeThreadId}&limit=${MESSAGE_PAGE_SIZE}&offset=${messages.length}`);
+      if (more.length > 0) {
+        setMessages(prev => [
+          ...more.map(m => ({ role: m.role, content: m.content, metadata: { provider: m.provider, model: m.model, agent: m.agent } })),
+          ...prev,
+        ]);
+        setHasMoreMessages(more.length === MESSAGE_PAGE_SIZE);
+      } else {
+        setHasMoreMessages(false);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  async function newChat() {
+    try {
+      const t = await api<ChatThread>(`/projects/${projectId}/chat/threads`, { method: "POST", body: JSON.stringify({ workflow_step: activeStep, title: "New Chat" }) });
+      setThreads(prev => [t, ...prev]);
+      setActiveThreadId(t.id);
+      setMessages([]);
+      setShowThreadList(false);
+    } catch (err: any) {
+      setError(err.message || "Failed to create new chat");
+    }
+  }
+
+  async function clearChat() {
+    if (!activeThreadId) return;
+    setConfirmAction({ type: "clear", threadId: activeThreadId });
+  }
+
+  async function deleteThread(threadId: number) {
+    setConfirmAction({ type: "delete", threadId });
+  }
+
+  async function executeConfirm() {
+    if (!confirmAction) return;
+    const { type, threadId } = confirmAction;
+    setConfirmAction(null);
+    try {
+      if (type === "clear" && threadId) {
+        await api(`/projects/${projectId}/chat/threads/${threadId}/messages`, { method: "DELETE" });
+        setMessages([]);
+        setThreads(prev => prev.map(t => t.id === threadId ? { ...t, message_count: 0 } : t));
+      } else if (type === "delete" && threadId) {
+        await api(`/projects/${projectId}/chat/threads/${threadId}`, { method: "DELETE" });
+        const remaining = threads.filter(t => t.id !== threadId);
+        setThreads(remaining);
+        if (activeThreadId === threadId) {
+          if (remaining.length > 0) {
+            setActiveThreadId(remaining[0].id);
+          } else {
+            const t = await api<ChatThread>(`/projects/${projectId}/chat/threads`, { method: "POST", body: JSON.stringify({ workflow_step: activeStep, title: "New Chat" }) });
+            setThreads([t]);
+            setActiveThreadId(t.id);
+          }
+        }
+      }
+    } catch (err: any) {
+      setError(err.message || `Failed to ${type} chat`);
+    }
+  }
+
+  function selectThread(threadId: number) {
+    setActiveThreadId(threadId);
+    setShowThreadList(false);
+  }
+
+  useEffect(() => {
+    api<{ step_key: string; label: string; suggestion: string; suggestions?: string[]; context?: { has_brief: boolean; outputs_for_step: number; chats_for_step: number; next_step: { step_key: string; label: string } | null } }>(`/projects/${projectId}/next-step`)
+      .then(setGuidance)
+      .catch(() => setGuidance(null));
+  }, [projectId, activeStep]);
+
+  useEffect(() => {
+    const recommended = STEP_AGENT_MAP[activeStep];
+    if (recommended) setAgent(recommended);
+  }, [activeStep]);
+
+  // Auto-scroll to bottom when streaming
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  function cancelStream() {
+    if (abortRef.current) {
+      abortRef.current();
+      abortRef.current = null;
+    }
+    setStreaming(false);
+    // Mark the streaming placeholder as done so it keeps partial content
+    setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+  }
+
+  async function send(retryMessage?: string) {
+    setError(null);
+    setLastFailedMessage(null);
+
+    // Intent classification: if agent is "auto", classify before sending
+    let effectiveAgent = agent;
+    let effectiveStep = activeStep;
+    if (agent === "auto" && retryMessage === undefined) {
+      const userMsg = message || (uploads.length > 0 ? "Please analyze the attached files." : "");
+      if (userMsg) {
+        setClassifying(true);
+        try {
+          const result = await classifyIntent(userMsg, activeStep);
+          effectiveAgent = result.agent;
+          effectiveStep = result.workflow_step;
+        } catch {
+          // Fallback to current step's default
+          effectiveAgent = STEP_AGENT_MAP[activeStep] || "brand_strategist";
+        } finally {
+          setClassifying(false);
+        }
+      } else {
+        setStreaming(false);
+        return;
+      }
+    }
+
+    // Ensure we have an active thread before sending
+    let threadId = activeThreadId;
+    if (threadId === null) {
+      try {
+        const t = await api<ChatThread>(`/projects/${projectId}/chat/threads`, {
+          method: "POST",
+          body: JSON.stringify({ workflow_step: activeStep, title: "New Chat" }),
+        });
+        setThreads(prev => [t, ...prev]);
+        setActiveThreadId(t.id);
+        threadId = t.id;
+      } catch {
+        setError("Failed to create chat thread");
+        setStreaming(false);
+        return;
+      }
+    }
+
+    setStreaming(true);
+    const userMsg = retryMessage !== undefined
+      ? retryMessage
+      : (message || (uploads.length > 0 ? "Please analyze the attached files." : ""));
+    if (!userMsg && uploads.length === 0) { setStreaming(false); return; }
+
+    const displayMsg = uploads.length > 0 && retryMessage === undefined
+      ? `${userMsg}\n[Attachments: ${uploads.map(u => u.name).join(", ")}]`
+      : userMsg;
+    setMessages(prev => [...prev, { role: "user", content: displayMsg }]);
+    setMessage("");
+
+    // Add placeholder for assistant response
+    setMessages(prev => [...prev, { role: "assistant", content: "", streaming: true }]);
+
+    const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
+    const useMultimodal = uploads.length > 0;
+    const url = useMultimodal
+      ? `${API_BASE}/projects/${projectId}/chat/multimodal/stream`
+      : `${API_BASE}/projects/${projectId}/chat/stream`;
+
+    // Use fetch with SSE for streaming
+    try {
+      const body = useMultimodal
+        ? JSON.stringify({
+            message: userMsg,
+            provider,
+            model: provider === "nvidia" ? "mistralai/mistral-large-3-675b-instruct-2512" : model,
+            agent: effectiveAgent,
+            workflow_step: effectiveStep,
+            thread_id: threadId || 0,
+            attachments: uploads.map(u => ({ type: u.type, mime_type: u.mime_type, data: u.data })),
+          })
+        : JSON.stringify({
+            message: displayMsg,
+            provider,
+            model,
+            agent: effectiveAgent,
+            workflow_step: effectiveStep,
+            thread_id: threadId || 0,
+          });
+
+      setUploads([]);
+
+      const abortController = new AbortController();
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+        body,
+        signal: abortController.signal,
+      });
+
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(text || `HTTP ${response.status}`);
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("No response body");
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      abortRef.current = () => {
+        abortController.abort();
+        reader.cancel();
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        let currentEvent = "";
+        for (const line of lines) {
+          if (!line.trim()) {
+            currentEvent = "";
+            continue;
+          }
+
+          // Parse SSE format
+          if (line.startsWith("event: ")) {
+            currentEvent = line.slice(7).trim();
+            continue;
+          }
+          if (line.startsWith("data: ")) {
+            const data = line.slice(6);
+            try {
+              const parsed = JSON.parse(data);
+
+              if (currentEvent === "chunk" && parsed.text) {
+                // Chunk event
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  if (last?.role === "assistant") {
+                    return [
+                      ...prev.slice(0, -1),
+                      { ...last, content: last.content + parsed.text, streaming: true }
+                    ];
+                  }
+                  return prev;
+                });
+              } else if (currentEvent === "done" && parsed.full_response !== undefined) {
+                // Done event
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  if (last?.role === "assistant") {
+                    return [
+                      ...prev.slice(0, -1),
+                      { ...last, content: parsed.full_response, streaming: false }
+                    ];
+                  }
+                  return prev;
+                });
+                // Update thread message_count locally
+                setThreads(prev => prev.map(t =>
+                  t.id === threadId
+                    ? { ...t, message_count: t.message_count + 2 }
+                    : t
+                ));
+                // Auto-title: if thread is still "New Chat", update from first message
+                const currentThread = threads.find(t => t.id === threadId);
+                if (currentThread && (currentThread.title === "New Chat" || !currentThread.title)) {
+                  const autoTitle = displayMsg.slice(0, 50).trim() + (displayMsg.length > 50 ? "..." : "");
+                  api(`/projects/${projectId}/chat/threads/${threadId}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({ title: autoTitle }),
+                  }).then(() => {
+                    setThreads(prev => prev.map(t =>
+                      t.id === threadId ? { ...t, title: autoTitle } : t
+                    ));
+                  }).catch(() => {});
+                }
+                // Notify BriefEditor if brief was auto-updated
+                if (parsed.brief_updated) {
+                  window.dispatchEvent(new Event("brief_updated"));
+                }
+              } else if (currentEvent === "error" && parsed.error) {
+                setError(parsed.error);
+              } else if (currentEvent === "validation") {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  if (last?.role === "assistant") {
+                    return [
+                      ...prev.slice(0, -1),
+                      { ...last, metadata: { ...last.metadata, validation: parsed } }
+                    ];
+                  }
+                  return prev;
+                });
+              } else if (currentEvent === "critique") {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  if (last?.role === "assistant") {
+                    return [
+                      ...prev.slice(0, -1),
+                      { ...last, metadata: { ...last.metadata, critique: parsed } }
+                    ];
+                  }
+                  return prev;
+                });
+              } else if (currentEvent === "regenerate") {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  if (last?.role === "assistant") {
+                    return [
+                      ...prev.slice(0, -1),
+                      { ...last, content: "", streaming: true, metadata: { ...last.metadata, regenerating: true } }
+                    ];
+                  }
+                  return prev;
+                });
+              } else if (currentEvent === "tool_call") {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  if (last?.role === "assistant") {
+                    const toolCalls = [...(last.metadata?.tool_calls || []), { tool: parsed.tool, args: parsed.args, status: "running" as const }];
+                    return [
+                      ...prev.slice(0, -1),
+                      { ...last, metadata: { ...last.metadata, tool_calls: toolCalls } }
+                    ];
+                  }
+                  return prev;
+                });
+              } else if (currentEvent === "tool_result") {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  if (last?.role === "assistant") {
+                    const toolCalls = [...(last.metadata?.tool_calls || [])];
+                    const idx = toolCalls.findIndex(tc => tc.tool === parsed.tool && tc.status === "running");
+                    if (idx >= 0) {
+                      toolCalls[idx] = { ...toolCalls[idx], status: "done" as const, result: parsed.result };
+                    }
+                    return [
+                      ...prev.slice(0, -1),
+                      { ...last, metadata: { ...last.metadata, tool_calls: toolCalls } }
+                    ];
+                  }
+                  return prev;
+                });
+              } else if (currentEvent === "metadata") {
+                // Metadata event - can store if needed
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  if (last?.role === "assistant") {
+                    return [
+                      ...prev.slice(0, -1),
+                      { ...last, metadata: parsed }
+                    ];
+                  }
+                  return prev;
+                });
+              }
+            } catch (e) {
+              // Ignore parse errors
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err.name === "AbortError") {
+        // User clicked Stop — keep partial content, no error
+        setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+      } else {
+        setError(err.message || "Failed to stream response");
+        setLastFailedMessage(displayMsg);
+        // Rollback: remove both the user message and the streaming placeholder
+        setMessages(prev => {
+          const filtered = prev.filter(m => !m.streaming);
+          // Remove the last user message if it matches what we just sent
+          const lastIdx = filtered.length - 1;
+          if (lastIdx >= 0 && filtered[lastIdx].role === "user" && filtered[lastIdx].content === displayMsg) {
+            return filtered.slice(0, lastIdx);
+          }
+          return filtered;
+        });
+      }
+    } finally {
+      setStreaming(false);
+      abortRef.current = null;
+    }
+  }
+
+  async function saveLastAssistant() {
+    const last = [...messages].reverse().find(m => m.role === "assistant" && !m.streaming);
+    if (!last) return;
+    setSaving(true);
+    try {
+      await onSaveOutput(last.content);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const addFiles = useCallback(async (files: FileList | File[]) => {
+    const fileArr = Array.from(files);
+    for (const file of fileArr) {
+      const err = validateFile(file);
+      if (err) { setError(err); continue; }
+      setError(null);
+      setProcessingUpload(true);
+      try {
+        const uploaded = await processFile(file);
+        setUploads(prev => [...prev, uploaded]);
+      } catch (e: any) {
+        setError(e.message || "Failed to process file");
+      }
+    }
+    setProcessingUpload(false);
+  }, []);
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    await addFiles(files);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  }
+
+  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    await addFiles(files);
+    if (imageInputRef.current) imageInputRef.current.value = "";
+  }
+
+  function removeUpload(idx: number) {
+    setUploads(prev => prev.filter((_, i) => i !== idx));
+  }
+
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOver(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      addFiles(e.dataTransfer.files);
+    }
+  }
+
+  function handleDragOver(e: React.DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOver(true);
+  }
+
+  function handleDragLeave(e: React.DragEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.target === dropZoneRef.current) setDragOver(false);
+  }
+
+  function handlePaste(e: React.ClipboardEvent) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const imageFiles: File[] = [];
+    for (const item of items) {
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) imageFiles.push(file);
+      }
+    }
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      addFiles(imageFiles);
+    }
+  }
+
+  function autoResize() {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = Math.min(ta.scrollHeight, 120) + "px";
+  }
+
+  async function runSearch() {
+    if (!searchQuery.trim()) return;
+    setSearching(true);
+    try {
+      const res = await api<{ query: string; results: typeof searchResults }>(`/projects/search-context?q=${encodeURIComponent(searchQuery)}`);
+      setSearchResults(res.results);
+    } catch (err: any) {
+      setError(err.message || "Search failed");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  return (
+    <section className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 border-b border-line bg-blue-50/40 px-3 py-1.5">
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-blue-600"></span>
+          <select
+            className="input px-1.5 py-0.5 text-[11px] text-muted"
+            value={`${provider}/${model}`}
+            onChange={e => {
+              const val = e.target.value;
+              if (val === "auto/auto") {
+                setProvider("auto");
+                setModel("auto");
+              } else {
+                const [p, ...m] = val.split("/");
+                setProvider(p);
+                setModel(m.join("/"));
+              }
+            }}
+            disabled={streaming || agent === "hermes"}
+            title={agent === "hermes" ? "Hermes manages its own provider" : "Model selection — Auto picks the best model for each workflow step"}
+          >
+            <option value="auto/auto">Auto (step-aware)</option>
+            {availableModels.map(m => (
+              <option key={`${m.provider}/${m.model}`} value={`${m.provider}/${m.model}`}>{m.label}</option>
+            ))}
+          </select>
+          <button className="text-[11px] text-muted hover:text-ink" onClick={() => setShowSearch(!showSearch)} disabled={streaming}>Search projects</button>
+          <div className="ml-auto flex items-center gap-1.5">
+            {(() => { const a = agents.find(x => x.id === agent); return a ? <span className="text-[10px] text-muted hidden sm:inline">{a.desc}</span> : null; })()}
+            <select className="input px-2 py-0.5 text-xs" value={agent} onChange={e => setAgent(e.target.value)} disabled={streaming || classifying} title="AI agent persona — each has different expertise">
+              {agents.filter(a => a.id !== "hermes" || hermesEnabled).map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+            </select>
+            {classifying && <span className="text-[10px] text-accent animate-pulse">Classifying...</span>}
+          </div>
+        </div>
+        <div className="mt-1 flex items-center gap-1.5">
+          <button
+            className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-[10px] text-muted hover:text-ink hover:bg-white transition"
+            onClick={() => setShowThreadList(!showThreadList)}
+            disabled={streaming}
+          >
+            <MessageSquare className="h-3 w-3" />
+            {threads.length > 1 ? `${threads.length} chats` : "1 chat"}
+          </button>
+          <button
+            className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-[10px] text-muted hover:text-ink hover:bg-white transition"
+            onClick={newChat}
+            disabled={streaming}
+            title="Start a new conversation — old chat is preserved"
+          >
+            <Plus className="h-3 w-3" /> New
+          </button>
+          {activeThreadId != null && (
+            <button
+              className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-[10px] text-muted hover:text-red-600 hover:bg-white transition"
+              onClick={clearChat}
+              disabled={streaming || messages.length === 0}
+              title="Delete all messages in this chat"
+            >
+              <Trash2 className="h-3 w-3" /> Clear
+            </button>
+          )}
+        </div>
+      </div>
+      {showThreadList && threads.length > 0 && (
+        <div className="shrink-0 border-b border-line bg-stonepanel/30 p-2 space-y-0.5">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[10px] font-medium text-muted uppercase tracking-wider">Chat History</span>
+            <button className="text-muted hover:text-ink" onClick={() => setShowThreadList(false)}><X className="h-3 w-3" /></button>
+          </div>
+          {threads.map(t => (
+            <div
+              key={t.id}
+              className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs cursor-pointer transition ${activeThreadId === t.id ? "bg-ink text-paper" : "hover:bg-white/70 text-muted hover:text-ink"}`}
+              onClick={() => selectThread(t.id)}
+            >
+              <MessageSquare className="h-3 w-3 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{t.title || `Chat ${t.id}`}</span>
+              <span className={`text-[9px] ${activeThreadId === t.id ? "text-paper/60" : "text-muted"}`}>{t.message_count} msg</span>
+              <button
+                className={`shrink-0 rounded p-0.5 hover:bg-white/20 ${activeThreadId === t.id ? "text-paper/60" : "text-muted hover:text-red-600"}`}
+                onClick={(e) => { e.stopPropagation(); deleteThread(t.id); }}
+                title="Delete this chat"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {confirmAction && (
+        <div className="shrink-0 border-b border-red-200 bg-red-50/60 p-2.5">
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-red-700">
+              {confirmAction.type === "delete"
+                ? "Delete this chat and all its messages? This cannot be undone."
+                : "Clear all messages in this chat? This cannot be undone."}
+            </span>
+            <button
+              className="ml-auto rounded-full bg-red-600 px-2.5 py-1 text-[11px] text-white hover:bg-red-700 transition"
+              onClick={executeConfirm}
+            >
+              {confirmAction.type === "delete" ? "Delete" : "Clear"}
+            </button>
+            <button
+              className="rounded-full border border-line px-2.5 py-1 text-[11px] text-muted hover:text-ink"
+              onClick={() => setConfirmAction(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {showSearch && (
+        <div className="shrink-0 border-b border-line bg-stonepanel/30 p-2.5">
+          <div className="flex gap-2">
+            <input className="input flex-1 text-xs" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") runSearch(); }} placeholder="Search across all projects..." />
+            <button className="studio-button text-[11px] px-2.5 py-1" onClick={runSearch} disabled={searching || !searchQuery.trim()}>{searching ? "..." : "Search"}</button>
+          </div>
+          {searchResults.length > 0 && (
+            <div className="mt-2 max-h-[200px] space-y-1.5 overflow-y-auto">
+              {searchResults.map((r, i) => (
+                <div key={i} className="rounded-lg border border-line bg-white/60 p-2">
+                  <div className="flex items-center gap-1.5 text-[10px] text-muted">
+                    <span className="font-medium text-ink">{r.project_name}</span>
+                    <span>·</span>
+                    <span>{r.output_type.replace(/_/g, " ")}</span>
+                  </div>
+                  <div className="text-[11px] font-medium">{r.title}</div>
+                  <p className="mt-0.5 line-clamp-2 text-[10px] text-muted">{r.excerpt}</p>
+                </div>
+              ))}
+            </div>
+          )}
+          {searchResults.length === 0 && searchQuery && !searching && (
+            <p className="mt-2 text-[11px] text-muted">No results found. Try different keywords.</p>
+          )}
+        </div>
+      )}
+      <div
+        ref={dropZoneRef}
+        className="relative flex-1 space-y-2 overflow-y-auto p-2.5"
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onPaste={handlePaste}
+      >
+        <DropZoneOverlay visible={dragOver} />
+        <UploadPreview uploads={uploads} onRemove={removeUpload} />
+        {hasMoreMessages && (
+          <div className="flex justify-center py-2">
+            <button
+              className="rounded-full border border-line bg-white/60 px-3 py-1 text-[11px] text-muted hover:text-ink hover:bg-white transition"
+              onClick={loadMoreMessages}
+              disabled={streaming}
+            >
+              Load earlier messages
+            </button>
+          </div>
+        )}
+        {messages.length === 0 && guidance && (
+          <div className="studio-card border-blue-200/60 p-3">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-blue-600"></span>
+              <div className="text-sm font-medium">{guidance.label || activeStep.replace(/_/g, " ")}</div>
+              {guidance.context && (
+                <div className="ml-auto flex items-center gap-2 text-[10px] text-muted">
+                  {!guidance.context.has_brief && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-700">No brief</span>}
+                  {guidance.context.outputs_for_step > 0 && <span>{guidance.context.outputs_for_step} outputs</span>}
+                  {guidance.context.chats_for_step > 0 && <span>{guidance.context.chats_for_step} chats</span>}
+                </div>
+              )}
+            </div>
+            {guidance.suggestions && guidance.suggestions.length > 0 ? (
+              <div className="mt-2 space-y-1.5">
+                {guidance.suggestions.map((s, i) => (
+                  <button
+                    key={i}
+                    className="block w-full rounded-lg bg-white/60 px-2.5 py-1.5 text-left text-xs text-ink/80 hover:bg-white hover:text-accent transition"
+                    onClick={() => { setMessage(s); }}
+                    disabled={streaming}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <>
+                <p className="mt-1 text-xs text-muted">{guidance.suggestion}</p>
+                <button className="mt-1.5 text-xs text-accent hover:underline" onClick={() => { setMessage(guidance.suggestion); }} disabled={streaming}>
+                  Use suggestion →
+                </button>
+              </>
+            )}
+            {guidance.context?.next_step && (
+              <div className="mt-2 border-t border-line pt-2 text-[10px] text-muted">
+                Next up: <span className="text-accent">{guidance.context.next_step.label}</span>
+              </div>
+            )}
+          </div>
+        )}
+        {messages.map((m, idx) => (
+          <div key={idx} className={`rounded-lg p-2.5 ${m.role === "user" ? "bg-ink text-paper" : "bg-white/70"}`}>
+            <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider opacity-50">
+              {m.role === "user" ? "You" : (m.metadata?.agent?.replace(/_/g, " ") || "Assistant")}
+              {m.streaming && <span className="inline-flex items-center gap-1"><span className="h-1 w-1 animate-pulse rounded-full bg-emerald-500"></span></span>}
+            </div>
+            {m.role === "assistant"
+              ? <MarkdownText content={m.content} className="mt-1 text-xs" />
+              : <pre className="mt-1 whitespace-pre-wrap font-sans text-xs leading-5">{m.content}</pre>
+            }
+            {m.role === "assistant" && m.metadata?.tool_calls && m.metadata.tool_calls.length > 0 && (
+              <div className="mt-1.5 space-y-1">
+                {m.metadata.tool_calls.map((tc, i) => (
+                  <div key={i} className="flex items-center gap-1.5 rounded bg-stonepanel/60 px-2 py-1 text-[10px] text-muted">
+                    <span className={`h-1.5 w-1.5 rounded-full ${tc.status === "running" ? "animate-pulse bg-amber-500" : "bg-emerald-500"}`} />
+                    <span className="font-medium">{tc.tool.replace(/_/g, " ")}</span>
+                    {tc.args && Object.keys(tc.args).length > 0 && (
+                      <span className="opacity-60">({Object.entries(tc.args).map(([k, v]) => `${k}: ${String(v).slice(0, 40)}`).join(", ")})</span>
+                    )}
+                    {tc.status === "done" && tc.result && (
+                      <span className="opacity-40 truncate max-w-[200px]">→ {tc.result.slice(0, 80)}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {m.role === "assistant" && !m.streaming && m.content && idx === messages.length - 1 && (
+              <button className="mt-2 flex items-center gap-1 text-[11px] text-accent hover:underline" onClick={saveLastAssistant} disabled={saving || streaming}>
+                <Save className="h-3 w-3" />
+                {saving ? "Saving..." : "Save as output"}
+              </button>
+            )}
+          </div>
+        ))}
+        {error && (
+          <div className="rounded-lg bg-red-50 p-2.5 text-xs text-red-700">
+            <div className="flex items-center gap-2">
+              <span className="flex-1">{error}</span>
+              {lastFailedMessage && !streaming && (
+                <button
+                  className="flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[11px] text-white hover:bg-red-700 transition"
+                  onClick={() => send(lastFailedMessage)}
+                >
+                  <RotateCcw className="h-3 w-3" /> Retry
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+      <div className="shrink-0 border-t border-line bg-paper p-2">
+        <div className="mb-1.5 flex items-center gap-2">
+          <input ref={fileInputRef} type="file" accept=".pdf,image/png,image/jpeg,image/webp,image/gif,text/plain" onChange={handleFileUpload} className="hidden" />
+          <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleImageUpload} className="hidden" />
+          <button className="flex items-center gap-1 text-[11px] text-muted hover:text-ink px-2.5 py-1" onClick={() => fileInputRef.current?.click()} disabled={streaming || processingUpload}>
+            <Paperclip className="h-3.5 w-3.5" /> Attach
+          </button>
+          <button className="flex items-center gap-1 text-[11px] text-muted hover:text-ink px-2.5 py-1" onClick={() => imageInputRef.current?.click()} disabled={streaming || processingUpload}>
+            <ImageIcon className="h-3.5 w-3.5" /> Image
+          </button>
+          {processingUpload && (
+            <span className="text-[10px] text-muted animate-pulse">Processing upload...</span>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <textarea ref={textareaRef} className="input min-h-[40px] max-h-[100px] py-1.5 text-sm resize-none" value={message} onChange={e => { setMessage(e.target.value); autoResize(); }} disabled={streaming} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} onPaste={handlePaste} placeholder={uploads.length > 0 ? "Describe what you want AI to analyze (or just press Send)..." : "Ask anything..."} />
+          {streaming ? (
+            <button className="studio-button self-end bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs flex items-center gap-1" onClick={cancelStream}>
+              <Square className="h-3 w-3" /> Stop
+            </button>
+          ) : (
+            <button className="studio-button self-end px-3 py-1.5 text-xs flex items-center gap-1" onClick={() => send()} disabled={!message.trim() && uploads.length === 0}>
+              <Send className="h-3 w-3" /> Send
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

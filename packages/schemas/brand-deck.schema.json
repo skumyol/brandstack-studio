@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BrandDeck",
+  "type": "object",
+  "required": ["document_type", "slides"],
+  "properties": {
+    "document_type": { "type": "string" },
+    "project": { "type": "string" },
+    "page_size": { "type": "string" },
+    "style": {
+      "type": "object",
+      "properties": {
+        "template": { "type": "string" },
+        "visual_style": { "type": "string" },
+        "grid": { "type": "string" },
+        "margin": { "type": "number" },
+        "font": { "type": "string" },
+        "accent": { "type": "string" }
+      }
+    },
+    "slides": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "title"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "body": { "type": "string" },
+          "layout": { "type": "string" },
+          "status": { "type": "string" },
+          "bullets": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

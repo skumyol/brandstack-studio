@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brandstack-cli"
+version = "0.1.0"
+description = "BrandStack Studio CLI — project folder generator and install tool"
+requires-python = ">=3.10"
+dependencies = [
+    "click>=8.1.0",
+]
+
+[project.scripts]
+brandstack = "brandstack_cli.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]

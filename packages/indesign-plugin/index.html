@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="styles.css">
+    <script src="index.js"></script>
+</head>
+<body>
+    <!-- Login Section -->
+    <div id="loginSection" class="section">
+        <h2 class="panel-title">BrandStack Studio</h2>
+        <div class="field">
+            <label for="serverUrl">Server</label>
+            <input id="serverUrl" type="text" value="http://localhost:8765" placeholder="http://localhost:8765">
+        </div>
+        <div class="field">
+            <label for="email">Email</label>
+            <input id="email" type="email" placeholder="you@example.com">
+        </div>
+        <div class="field">
+            <label for="password">Password</label>
+            <input id="password" type="password" placeholder="Password">
+        </div>
+        <button id="btnLogin" class="btn btn-primary">Login</button>
+        <div id="loginStatus" class="status"></div>
+    </div>
+
+    <!-- Main Panel (hidden until logged in) -->
+    <div id="mainPanel" class="section hidden">
+        <div class="header-row">
+            <h2 class="panel-title">BrandStack</h2>
+            <button id="btnLogout" class="btn btn-small">Logout</button>
+        </div>
+
+        <!-- Project Selector -->
+        <div class="field">
+            <label for="projectSelect">Project</label>
+            <select id="projectSelect">
+                <option value="">Select a project...</option>
+            </select>
+        </div>
+
+        <!-- Output List -->
+        <div class="field">
+            <label>Outputs</label>
+            <div id="outputList" class="output-list">
+                <div class="muted">Select a project to load outputs</div>
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="actions">
+            <button id="btnInsertStory" class="btn btn-action">Insert Brand Story</button>
+            <button id="btnPageLayout" class="btn btn-action">Generate Page Layout</button>
+            <button id="btnApplyStyles" class="btn btn-action">Apply Brand Styles</button>
+            <button id="btnNamingRoute" class="btn btn-action">Create Naming Route Page</button>
+            <button id="btnExperienceTable" class="btn btn-action">Create Experience Blueprint</button>
+            <button id="btnExportBack" class="btn btn-action">Export Copy Back</button>
+            <button id="btnLayoutQA" class="btn btn-action">Run Layout QA</button>
+        </div>
+
+        <!-- QA Report -->
+        <div id="qaReport" class="qa-report hidden">
+            <h3>Layout QA Report</h3>
+            <div id="qaResults"></div>
+        </div>
+
+        <!-- Status -->
+        <div id="actionStatus" class="status"></div>
+    </div>
+</body>
+</html>

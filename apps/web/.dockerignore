@@ -1,0 +1,9 @@
+node_modules
+.next
+.git
+.gitignore
+.env.local
+.env
+playwright-report
+test-results
+e2e
