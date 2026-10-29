@@ -24,6 +24,8 @@ dependencies = [
     "langchain-core>=0.3.0",
     "pypdf>=5.1.0",
     "langgraph-checkpoint-sqlite>=2.0.11",
+    # langgraph-checkpoint-sqlite 2.x calls conn.is_alive(), removed in aiosqlite 0.21
+    "aiosqlite>=0.20.0,<0.21",
 ]
 
 [project.optional-dependencies]

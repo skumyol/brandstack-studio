@@ -97,15 +97,18 @@ async def init_checkpointer():
         return _checkpointer
 
     try:
-        _conn = await aiosqlite.connect(db_path)
-        _checkpointer = AsyncSqliteSaver(_conn)
-        await _checkpointer.setup()
-        log.info(f"AsyncSqliteSaver checkpointer initialized at {db_path}")
+        conn = await aiosqlite.connect(db_path)
+        saver = AsyncSqliteSaver(conn)
+        await saver.setup()
     except Exception as e:
         log.warning(f"Failed to init AsyncSqliteSaver, falling back to MemorySaver: {e}")
-        if _checkpointer is None:
-            _checkpointer = _MemorySaver()
+        _checkpointer = _MemorySaver()
         _conn = None
+        return _checkpointer
+
+    _conn = conn
+    _checkpointer = saver
+    log.info(f"AsyncSqliteSaver checkpointer initialized at {db_path}")
     return _checkpointer
 
 async def close_checkpointer():
