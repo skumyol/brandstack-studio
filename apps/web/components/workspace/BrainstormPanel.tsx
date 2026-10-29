@@ -5,6 +5,7 @@ import { Upload, Image as ImageIcon, Paperclip, Send, Square, Trash2, Save } fro
 import { UploadedFile, IMAGE_MIME_TYPES, FILE_MIME_TYPES, validateFile, processFile, formatFileSize } from "@/lib/upload";
 import { UploadPreview, DropZoneOverlay } from "./UploadPreview";
 import { MarkdownText } from "./MarkdownText";
+import { ModelPicker } from "./ModelPicker";
 
 type PdfjsText = { getTextContent: () => Promise<{ items: { str: string }[] }> };
 type PdfjsDoc = { numPages: number; getPage: (n: number) => Promise<PdfjsText> };
@@ -327,28 +328,14 @@ export function BrainstormPanel({ projectId, onSaveContext }: { projectId: numbe
       <div className="shrink-0 border-b border-line bg-amber-50/40 px-3 py-1.5">
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-amber-600"></span>
-          <select
-            className="input px-1.5 py-0.5 text-[11px] text-muted"
-            value={`${provider}/${model}`}
-            onChange={e => {
-              const val = e.target.value;
-              if (val === "auto/auto") {
-                setProvider("auto");
-                setModel("auto");
-              } else {
-                const [p, ...m] = val.split("/");
-                setProvider(p);
-                setModel(m.join("/"));
-              }
-            }}
+          <ModelPicker
+            provider={provider}
+            model={model}
+            models={availableModels}
             disabled={streaming}
             title="Model selection — Auto picks the best model for brainstorming"
-          >
-            <option value="auto/auto">Auto (step-aware)</option>
-            {availableModels.map(m => (
-              <option key={`${m.provider}/${m.model}`} value={`${m.provider}/${m.model}`}>{m.label}</option>
-            ))}
-          </select>
+            onChange={(p, m) => { setProvider(p); setModel(m); }}
+          />
           <span className="ml-auto text-[11px] font-medium text-amber-700">Brainstorm Mode</span>
         </div>
       </div>

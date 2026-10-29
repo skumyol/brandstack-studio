@@ -45,6 +45,21 @@ class ModelInfo(BaseModel):
     good_for: list[str]
     supports_image_gen: bool = False
 
+class OpenRouterModelInfo(BaseModel):
+    id: str
+    name: str
+    vendor: str
+    description: str = ""
+    context_length: int = 0
+    max_completion_tokens: int = 0
+    input_modalities: list[str] = []
+    output_modalities: list[str] = []
+    supports_tools: bool = False
+    supports_reasoning: bool = False
+    is_free: bool = False
+    prompt_price_per_m: float = 0.0
+    completion_price_per_m: float = 0.0
+
 class ProjectCreate(BaseModel):
     name: str
     project_type: str = "hotel"

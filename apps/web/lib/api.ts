@@ -20,7 +20,28 @@ export type WorkflowStatus = "blocked" | "not_started" | "active" | "completed" 
 export type WorkflowStep = { id: number; step_key: string; label: string; status: WorkflowStatus; order_index: number };
 export type OutputDocument = { id: number; project_id: number; title: string; output_type: string; content_markdown: string; status: string; version: number; agent_id: string; model_id: string };
 export type OutputVersion = { id: number; output_document_id: number; version: number; content_markdown: string; created_at: string };
-export type ModelInfo = { provider: string; model: string; label: string; good_for: string[] };
+export type ModelInfo = { provider: string; model: string; label: string; good_for: string[]; supports_image_gen?: boolean };
+
+export type OpenRouterModel = {
+  id: string;
+  name: string;
+  vendor: string;
+  description: string;
+  context_length: number;
+  max_completion_tokens: number;
+  input_modalities: string[];
+  output_modalities: string[];
+  supports_tools: boolean;
+  supports_reasoning: boolean;
+  is_free: boolean;
+  prompt_price_per_m: number;
+  completion_price_per_m: number;
+};
+
+export async function listOpenRouterModels(q: string = ""): Promise<OpenRouterModel[]> {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : "";
+  return api<OpenRouterModel[]>(`/models/openrouter${qs}`);
+}
 export type ChatMessageOut = { id: number; role: string; content: string; provider: string; model: string; agent: string; workflow_step: string; thread_id: number };
 export type ChatThread = { id: number; project_id: number; workflow_step: string; title: string; is_archived: boolean; message_count: number; created_at: string; updated_at: string };
 

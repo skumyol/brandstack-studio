@@ -5,6 +5,7 @@ import { Image as ImageIcon, Paperclip, Send, Square, Save, Plus, Trash2, Messag
 import { UploadedFile, validateFile, processFile, formatFileSize } from "@/lib/upload";
 import { UploadPreview, DropZoneOverlay } from "./UploadPreview";
 import { MarkdownText } from "./MarkdownText";
+import { ModelPicker } from "./ModelPicker";
 
 const agents = [
   { id: "brand_strategist", label: "Brand Strategist", desc: "Positioning, architecture, strategy" },
@@ -636,28 +637,14 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
       <div className="shrink-0 border-b border-line bg-blue-50/40 px-3 py-1.5">
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-blue-600"></span>
-          <select
-            className="input px-1.5 py-0.5 text-[11px] text-muted"
-            value={`${provider}/${model}`}
-            onChange={e => {
-              const val = e.target.value;
-              if (val === "auto/auto") {
-                setProvider("auto");
-                setModel("auto");
-              } else {
-                const [p, ...m] = val.split("/");
-                setProvider(p);
-                setModel(m.join("/"));
-              }
-            }}
+          <ModelPicker
+            provider={provider}
+            model={model}
+            models={availableModels}
             disabled={streaming || agent === "hermes"}
             title={agent === "hermes" ? "Hermes manages its own provider" : "Model selection — Auto picks the best model for each workflow step"}
-          >
-            <option value="auto/auto">Auto (step-aware)</option>
-            {availableModels.map(m => (
-              <option key={`${m.provider}/${m.model}`} value={`${m.provider}/${m.model}`}>{m.label}</option>
-            ))}
-          </select>
+            onChange={(p, m) => { setProvider(p); setModel(m); }}
+          />
           <button className="text-[11px] text-muted hover:text-ink" onClick={() => setShowSearch(!showSearch)} disabled={streaming}>Search projects</button>
           <div className="ml-auto flex items-center gap-1.5">
             {(() => { const a = agents.find(x => x.id === agent); return a ? <span className="text-[10px] text-muted hidden sm:inline">{a.desc}</span> : null; })()}

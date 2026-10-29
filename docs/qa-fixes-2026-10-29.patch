@@ -1,0 +1,2112 @@
+diff --git a/apps/web/app/login/page.tsx b/apps/web/app/login/page.tsx
+index 2f52c26..9699f1e 100644
+--- a/apps/web/app/login/page.tsx
++++ b/apps/web/app/login/page.tsx
+@@ -1,31 +1,51 @@
+ "use client";
+-import { useState } from "react";
++import { useEffect, useRef, useState } from "react";
+ import { api } from "@/lib/api";
+ import { useRouter } from "next/navigation";
+ import Link from "next/link";
+ 
+ export default function LoginPage() {
+   const router = useRouter();
+-  const [email, setEmail] = useState("demo@brandstack.dev");
+-  const [password, setPassword] = useState("password123");
++  const [email, setEmail] = useState("");
++  const [password, setPassword] = useState("");
+   const [error, setError] = useState("");
++  const [submitting, setSubmitting] = useState(false);
++  const [ready, setReady] = useState(false);
++  const pendingRef = useRef(false);
++  const mounted = useRef(false);
++  useEffect(() => {
++    mounted.current = true;
++    setReady(true);
++    return () => { mounted.current = false; };
++  }, []);
+   async function submit(e: React.FormEvent) {
+-    e.preventDefault(); setError("");
++    e.preventDefault();
++    if (pendingRef.current) return;
++    pendingRef.current = true;
++    setSubmitting(true);
++    setError("");
+     try {
+-      await api<{ access_token: string }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+-      router.push("/projects");
+-    } catch (err: any) { setError(err.message); }
++      await api("/auth/login", { method: "POST", body: JSON.stringify({ email: email.trim(), password }) });
++      if (mounted.current) router.replace("/projects");
++    } catch (err) {
++      if (!mounted.current) return;
++      setError(err instanceof TypeError ? "Could not connect. Check your connection and try again." : err instanceof Error ? err.message : "Please try again.");
++      pendingRef.current = false;
++      setSubmitting(false);
++    }
+   }
+   return (
+     <main className="flex min-h-screen items-center justify-center p-6">
+-      <form onSubmit={submit} className="studio-card w-full max-w-md p-8">
+-        <div className="label mb-4">BrandStack Studio</div>
++      <form onSubmit={submit} className="studio-card w-full max-w-md p-8" aria-busy={submitting}>
++        <Link href="/" className="label mb-4 block">BrandStack Studio</Link>
+         <h1 className="mb-6 text-3xl font-semibold">Log in</h1>
+-        <div className="space-y-4">
+-          <div><label className="label">Email</label><input className="input mt-2" value={email} onChange={e => setEmail(e.target.value)} /></div>
+-          <div><label className="label">Password</label><input className="input mt-2" type="password" value={password} onChange={e => setPassword(e.target.value)} /></div>
+-          {error && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+-          <button className="studio-button w-full">Log in</button>
++        <fieldset disabled={submitting} className="space-y-4">
++          <div><label htmlFor="auth-email" className="label">Email</label><input id="auth-email" name="email" type="email" required autoComplete="username" className="input mt-2" value={email} onChange={e => setEmail(e.target.value)} /></div>
++          <div><label htmlFor="auth-password" className="label">Password</label><input id="auth-password" name="password" className="input mt-2" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></div>
++        </fieldset>
++        <div className="mt-4 space-y-4">
++          {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
++          <button disabled={!ready || submitting} className="studio-button w-full" type="submit">{submitting ? "Logging in…" : "Log in"}</button>
+           <p className="text-center text-sm text-muted">No account? <Link href="/register" className="text-ink underline">Register</Link></p>
+         </div>
+       </form>
+diff --git a/apps/web/app/projects/[projectId]/page.tsx b/apps/web/app/projects/[projectId]/page.tsx
+index 4fa5df6..7a9e48b 100644
+--- a/apps/web/app/projects/[projectId]/page.tsx
++++ b/apps/web/app/projects/[projectId]/page.tsx
+@@ -1,7 +1,8 @@
+ "use client";
+-import { useEffect, useState, useCallback } from "react";
+-import { useParams } from "next/navigation";
+-import { api, OutputDocument, Project, WorkflowStep } from "@/lib/api";
++import { useEffect, useState, useCallback, useRef } from "react";
++import Link from "next/link";
++import { useRouter, useParams } from "next/navigation";
++import { api, ApiError, OutputDocument, Project, WorkflowStep } from "@/lib/api";
+ import { TopNav } from "@/components/TopNav";
+ import { WorkflowSidebar } from "@/components/workspace/WorkflowSidebar";
+ import { ChatPanel } from "@/components/workspace/ChatPanel";
+@@ -17,42 +18,92 @@ type Tab = "brainstorm" | "chat";
+ export default function ProjectWorkspace() {
+   const params = useParams<{ projectId: string }>();
+   const projectId = Number(params.projectId);
++  const router = useRouter();
++  const [loading, setLoading] = useState(true);
++  const [loadError, setLoadError] = useState("");
++  const [actionError, setActionError] = useState("");
++  const loadRequest = useRef(0);
++  const currentProject = useRef(projectId);
++  currentProject.current = projectId;
+   const [project, setProject] = useState<Project | null>(null);
+   const [steps, setSteps] = useState<WorkflowStep[]>([]);
+   const [activeStep, setActiveStep] = useState("intake");
+   const [outputs, setOutputs] = useState<OutputDocument[]>([]);
+   const [tab, setTab] = useState<Tab>("brainstorm");
++  const [visitedTabs, setVisitedTabs] = useState<Tab[]>(["brainstorm"]);
+   const [mobilePanel, setMobilePanel] = useState<"workflow" | "workspace" | "outputs">("workspace");
+   const [completing, setCompleting] = useState(false);
+   const load = useCallback(async (preferredStep?: string) => {
+-    const [p, s, o] = await Promise.all([api<Project>(`/projects/${projectId}`), api<WorkflowStep[]>(`/projects/${projectId}/workflow`), api<OutputDocument[]>(`/projects/${projectId}/outputs`)]);
+-    setProject(p); setSteps(s); setOutputs(o);
+-    const current = s.find(step => step.step_key === (preferredStep || activeStep));
+-    if (!current || current.status === "blocked") {
+-      setActiveStep((s.find(step => step.status === "active") || s.find(step => step.status !== "blocked") || s[0])?.step_key || "intake");
++    const request = ++loadRequest.current;
++    setLoadError("");
++    setLoading(true);
++    if (!Number.isSafeInteger(projectId) || projectId <= 0) {
++      setLoadError("This project link is invalid.");
++      setLoading(false);
++      return;
+     }
+-  }, [projectId, activeStep]);
+-  useEffect(() => { load().catch(console.error); }, [load]);
++    try {
++      const [p, s, o] = await Promise.all([api<Project>(`/projects/${projectId}`), api<WorkflowStep[]>(`/projects/${projectId}/workflow`), api<OutputDocument[]>(`/projects/${projectId}/outputs`)]);
++      if (request !== loadRequest.current || currentProject.current !== projectId) return;
++      setProject(p); setSteps(s); setOutputs(o);
++      setActiveStep(previous => {
++        const current = s.find(step => step.step_key === (preferredStep || previous));
++        return current && current.status !== "blocked" ? current.step_key
++          : (s.find(step => step.status === "active") || s.find(step => step.status !== "blocked") || s[0])?.step_key || "intake";
++      });
++    } catch (err) {
++      if (request !== loadRequest.current || currentProject.current !== projectId) return;
++      setLoadError(err instanceof Error ? err.message : "Could not load the project. Please try again.");
++      if (err instanceof ApiError && err.status === 401) router.replace("/login");
++    } finally {
++      if (request === loadRequest.current) setLoading(false);
++    }
++  }, [projectId, router]);
++  useEffect(() => {
++    setProject(null); setSteps([]); setOutputs([]); setActiveStep("intake"); setActionError(""); setCompleting(false);
++    setTab("brainstorm"); setVisitedTabs(["brainstorm"]);
++    void load();
++    return () => { loadRequest.current++; };
++  }, [load]);
+   async function saveOutput(content: string) {
+     await api(`/projects/${projectId}/outputs`, { method: "POST", body: JSON.stringify({ title: activeStep.replace(/_/g, " "), output_type: activeStep, content_markdown: content, content_json: {} }) });
+-    await load();
++    if (currentProject.current === projectId) await load();
+   }
+   async function saveBrainstormContext(content: string) {
+     await api(`/projects/${projectId}/outputs`, { method: "POST", body: JSON.stringify({ title: "Brainstorm Context", output_type: "brainstorm_context", content_markdown: content, content_json: {} }) });
+-    await load();
++    if (currentProject.current === projectId) await load();
+   }
+   async function updateStepStatus(stepKey: string, status: "active" | "completed" | "skipped") {
+     if (status === "completed") setCompleting(true);
++    setActionError("");
+     try {
+       const nextSteps = await api<WorkflowStep[]>(`/projects/${projectId}/workflow/${stepKey}`, { method: "PATCH", body: JSON.stringify({ status }) });
++      if (currentProject.current !== projectId) return;
+       setSteps(nextSteps);
+       setActiveStep((nextSteps.find(step => step.status === "active") || nextSteps.find(step => step.status !== "blocked") || nextSteps[0])?.step_key || "intake");
+-      await load();
++      const nextStep = (nextSteps.find(step => step.status === "active") || nextSteps.find(step => step.status !== "blocked") || nextSteps[0])?.step_key || "intake";
++      await load(nextStep);
++    } catch (err) {
++      if (currentProject.current === projectId) setActionError(err instanceof Error ? err.message : "Could not update this workflow step.");
+     } finally {
+-      setCompleting(false);
++      if (currentProject.current === projectId) setCompleting(false);
+     }
+   }
+-  if (!project) return <main className="p-8">Loading...</main>;
++  if (!project || project.id !== projectId) return (
++    <main className="flex min-h-screen flex-col">
++      <TopNav />
++      <div className="mx-auto w-full max-w-xl p-8">
++        {loading ? <p role="status">Loading project…</p> : <>
++          <h1 className="mb-3 text-xl font-semibold">Unable to open project</h1>
++          <p role="alert" className="mb-4 text-sm text-red-700">{loadError || "This project is unavailable."}</p>
++          <div className="flex items-center gap-4">
++            <button className="studio-button" onClick={() => void load()}>Retry</button>
++            <Link className="underline" href="/projects">Back to projects</Link>
++          </div>
++        </>}
++      </div>
++    </main>
++  );
+ 
+   const tabs: { key: Tab; label: string; accent: string }[] = [
+     { key: "brainstorm", label: "Brainstorm", accent: "bg-amber-600" },
+@@ -65,6 +116,7 @@ export default function ProjectWorkspace() {
+   return (
+     <main className="flex h-screen flex-col overflow-hidden">
+       <TopNav />
++      {(loadError || actionError) && <div role="alert" className="shrink-0 bg-red-50 px-4 py-2 text-sm text-red-700">{loadError || actionError}{loadError && <button className="ml-3 underline" disabled={loading} onClick={() => void load()}>Retry</button>}</div>}
+       <div className="shrink-0 border-b border-line bg-paper px-4 py-2 sm:px-6"><div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="label">{project.project_type} · {project.stage}</div><h1 className="truncate text-lg font-semibold">{project.name}</h1></div><DeckPreview projectId={projectId} /></div></div>
+       <div className="flex shrink-0 border-b border-line bg-paper p-1 xl:hidden">
+         {(["workflow", "workspace", "outputs"] as const).map(panel => <button key={panel} className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium capitalize ${mobilePanel === panel ? "bg-ink text-paper" : "text-muted"}`} onClick={() => setMobilePanel(panel)}>{panel}</button>)}
+@@ -72,7 +124,7 @@ export default function ProjectWorkspace() {
+       <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[240px_minmax(0,1fr)_360px]">
+         <div className={`${mobilePanel === "workflow" ? "block" : "hidden"} min-h-0 overflow-hidden xl:block`}><WorkflowSidebar steps={steps} activeStep={activeStep} setActiveStep={setActiveStep} onStatusChange={updateStepStatus} projectId={projectId} onStepsChanged={() => load()} /></div>
+         <section className={`${mobilePanel === "workspace" ? "flex" : "hidden"} min-w-0 flex-col overflow-hidden xl:flex`}>
+-          <BriefEditor projectId={projectId} onSaved={() => load()} />
++          <BriefEditor key={projectId} projectId={projectId} onSaved={() => load()} />
+           {completing && (
+             <div className="flex items-center gap-2 border-b border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs text-emerald-700">
+               <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-600"></span>
+@@ -88,15 +140,18 @@ export default function ProjectWorkspace() {
+                   <button
+                     key={t.key}
+                     className={`rounded-md px-3 py-1 text-xs font-medium transition ${tab === t.key ? "bg-ink text-paper" : "text-muted hover:text-ink hover:bg-white/50"}`}
+-                    onClick={() => setTab(t.key)}
++                    onClick={() => {
++                      setVisitedTabs(previous => previous.includes(t.key) ? previous : [...previous, t.key]);
++                      setTab(t.key);
++                    }}
+                   >{t.label}</button>
+                 ))}
+               </div>
+               <div className={tab === "brainstorm" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+-                <BrainstormPanel projectId={projectId} onSaveContext={saveBrainstormContext} />
++                {visitedTabs.includes("brainstorm") && <BrainstormPanel projectId={projectId} onSaveContext={saveBrainstormContext} />}
+               </div>
+               <div className={tab === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+-                <ChatPanel projectId={projectId} activeStep={activeStep} onSaveOutput={saveOutput} />
++                {visitedTabs.includes("chat") && <ChatPanel projectId={projectId} activeStep={activeStep} onSaveOutput={saveOutput} />}
+               </div>
+             </>
+           )}
+diff --git a/apps/web/app/projects/page.tsx b/apps/web/app/projects/page.tsx
+index ef4288e..4f0e958 100644
+--- a/apps/web/app/projects/page.tsx
++++ b/apps/web/app/projects/page.tsx
+@@ -1,7 +1,8 @@
+ "use client";
+-import { useEffect, useState } from "react";
++import { useEffect, useRef, useState } from "react";
+ import Link from "next/link";
+-import { api, Project, Organization, DashboardStats, ProjectSummary } from "@/lib/api";
++import { useRouter } from "next/navigation";
++import { api, ApiError, Project, Organization, DashboardStats } from "@/lib/api";
+ import { TopNav } from "@/components/TopNav";
+ 
+ const projectTypes = [
+@@ -23,6 +24,11 @@ function timeAgo(iso: string | null): string {
+ }
+ 
+ export default function ProjectsPage() {
++  const router = useRouter();
++  const [loading, setLoading] = useState(true);
++  const [loadAttempt, setLoadAttempt] = useState(0);
++  const [creating, setCreating] = useState(false);
++  const creatingRef = useRef(false);
+   const [projects, setProjects] = useState<Project[]>([]);
+   const [stats, setStats] = useState<DashboardStats | null>(null);
+   const [name, setName] = useState("New Hotel Brand");
+@@ -37,31 +43,51 @@ export default function ProjectsPage() {
+   const [filterType, setFilterType] = useState<string>("all");
+   const [sortBy, setSortBy] = useState<"activity" | "progress" | "name">("activity");
+ 
+-  async function load() {
+-    const [p, s] = await Promise.all([
+-      api<Project[]>("/projects"),
+-      api<DashboardStats>("/projects/dashboard/stats").catch(() => null),
+-    ]);
+-    setProjects(p);
+-    setStats(s);
+-    try { setOrgs(await api<Organization[]>("/organizations")); } catch {}
+-  }
+-  useEffect(() => { load().catch(err => setError(err.message)); }, []);
++  useEffect(() => {
++    let cancelled = false;
++    setLoading(true);
++    setError("");
++    api<Project[]>("/projects").then(p => {
++      if (!cancelled) setProjects(p);
++    }).catch(err => {
++      if (cancelled) return;
++      setError(err.message);
++      if (err instanceof ApiError && err.status === 401) router.replace("/login");
++    }).finally(() => { if (!cancelled) setLoading(false); });
++    api<DashboardStats>("/projects/dashboard/stats").then(s => {
++      if (!cancelled) setStats(s);
++    }).catch(() => { if (!cancelled) setStats(null); });
++    api<Organization[]>("/organizations").then(o => {
++      if (!cancelled) setOrgs(o);
++    }).catch(() => { if (!cancelled) setOrgs([]); });
++    return () => { cancelled = true; };
++  }, [loadAttempt, router]);
+ 
+   async function createProject(e: React.FormEvent) {
+     e.preventDefault();
+-    const project = await api<Project>("/projects", { method: "POST", body: JSON.stringify({ name, project_type: projectType, market, client_name: client, operator_name: operatorName, stage: "strategy", org_id: orgId }) });
+-    window.location.href = `/projects/${project.id}`;
++    if (creatingRef.current) return;
++    setError("");
++    if (!name.trim()) { setError("Enter a project name."); return; }
++    creatingRef.current = true;
++    setCreating(true);
++    try {
++      const project = await api<Project>("/projects", { method: "POST", body: JSON.stringify({ name: name.trim(), project_type: projectType, market, client_name: client, operator_name: activeFields.includes("operator_name") ? operatorName : "", stage: "strategy", org_id: orgId }) });
++      router.push(`/projects/${project.id}`);
++    } catch (err) {
++      setError(err instanceof Error ? err.message : "Could not create the project. Please try again.");
++      creatingRef.current = false;
++      setCreating(false);
++    }
+   }
+ 
+   const activeFields = projectTypes.find(t => t.value === projectType)?.fields || [];
+ 
+-  const summaries = stats?.projects || [];
++  const summaries = projects.map(p => ({ ...p, summary: stats?.projects.find(s => s.id === p.id) }));
+   const filtered = summaries.filter(s => filterType === "all" || s.project_type === filterType);
+   const sorted = [...filtered].sort((a, b) => {
+-    if (sortBy === "progress") return b.progress_pct - a.progress_pct;
++    if (sortBy === "progress") return (b.summary?.progress_pct ?? -1) - (a.summary?.progress_pct ?? -1);
+     if (sortBy === "name") return a.name.localeCompare(b.name);
+-    return (b.last_activity || "").localeCompare(a.last_activity || "");
++    return (b.summary?.last_activity || "").localeCompare(a.summary?.last_activity || "");
+   });
+ 
+   return (
+@@ -70,10 +96,10 @@ export default function ProjectsPage() {
+       <div className="mx-auto w-full max-w-5xl flex-1 p-6">
+         <div className="mb-4 flex items-center justify-between">
+           <h1 className="text-xl font-semibold">Projects</h1>
+-          <button className="studio-button text-sm" onClick={() => setShowForm(!showForm)}>{showForm ? "Cancel" : "+ New Project"}</button>
++          <button className="studio-button text-sm" disabled={creating} onClick={() => { setShowForm(!showForm); setError(""); }}>{showForm ? "Cancel" : "+ New Project"}</button>
+         </div>
+ 
+-        {error && <p className="mb-4 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
++        {error && <div role="alert" className="mb-4 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}{!showForm && <button className="ml-3 underline" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Retry</button>}</div>}
+ 
+         {stats && (
+           <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+@@ -98,29 +124,29 @@ export default function ProjectsPage() {
+ 
+         {showForm && (
+           <form className="studio-card mb-4 p-4" onSubmit={createProject}>
+-            <div className="grid gap-3 sm:grid-cols-2">
+-              <div><label className="label">Type</label><select className="input mt-1" value={projectType} onChange={e => setProjectType(e.target.value)}>{projectTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
+-              <div><label className="label">Name</label><input className="input mt-1" value={name} onChange={e => setName(e.target.value)} /></div>
++            <fieldset disabled={creating} className="grid gap-3 sm:grid-cols-2">
++              <div><label htmlFor="project-type" className="label">Type</label><select id="project-type" className="input mt-1" value={projectType} onChange={e => setProjectType(e.target.value)}>{projectTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
++              <div><label htmlFor="project-name" className="label">Name</label><input id="project-name" required maxLength={255} className="input mt-1" value={name} onChange={e => setName(e.target.value)} /></div>
+               {orgs.length > 0 && (
+-                <div><label className="label">Organization</label><select className="input mt-1" value={orgId ?? ""} onChange={e => setOrgId(e.target.value ? Number(e.target.value) : null)}><option value="">Personal</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>
++                <div><label htmlFor="project-organization" className="label">Organization</label><select id="project-organization" className="input mt-1" value={orgId ?? ""} onChange={e => setOrgId(e.target.value ? Number(e.target.value) : null)}><option value="">Personal</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>
+               )}
+-              {activeFields.includes("market") && <div><label className="label">Market</label><input className="input mt-1" value={market} onChange={e => setMarket(e.target.value)} /></div>}
+-              {activeFields.includes("client_name") && <div><label className="label">Client</label><input className="input mt-1" value={client} onChange={e => setClient(e.target.value)} /></div>}
+-              {activeFields.includes("operator_name") && <div><label className="label">Operator</label><input className="input mt-1" value={operatorName} onChange={e => setOperatorName(e.target.value)} /></div>}
+-            </div>
+-            <button className="studio-button mt-3 text-sm" type="submit">Create</button>
++              {activeFields.includes("market") && <div><label htmlFor="project-market" className="label">Market</label><input id="project-market" className="input mt-1" value={market} onChange={e => setMarket(e.target.value)} /></div>}
++              {activeFields.includes("client_name") && <div><label htmlFor="project-client" className="label">Client</label><input id="project-client" className="input mt-1" value={client} onChange={e => setClient(e.target.value)} /></div>}
++              {activeFields.includes("operator_name") && <div><label htmlFor="project-operator" className="label">Operator</label><input id="project-operator" className="input mt-1" value={operatorName} onChange={e => setOperatorName(e.target.value)} /></div>}
++            </fieldset>
++            <button disabled={creating} className="studio-button mt-3 text-sm" type="submit">{creating ? "Creating…" : "Create"}</button>
+           </form>
+         )}
+ 
+-        {sorted.length > 0 && (
++        {projects.length > 0 && (
+           <div className="mb-3 flex items-center gap-2 text-xs">
+-            <select className="input flex-1 text-xs" value={filterType} onChange={e => setFilterType(e.target.value)}>
++            <select aria-label="Filter projects by type" className="input flex-1 text-xs" value={filterType} onChange={e => setFilterType(e.target.value)}>
+               <option value="all">All Types</option>
+               <option value="hotel">Hotel</option>
+               <option value="retail">Retail</option>
+               <option value="place">Place</option>
+             </select>
+-            <select className="input flex-1 text-xs" value={sortBy} onChange={e => setSortBy(e.target.value as any)}>
++            <select aria-label="Sort projects" className="input flex-1 text-xs" value={sortBy} onChange={e => setSortBy(e.target.value as any)}>
+               <option value="activity">Sort: Recent Activity</option>
+               <option value="progress">Sort: Progress</option>
+               <option value="name">Sort: Name</option>
+@@ -128,7 +154,8 @@ export default function ProjectsPage() {
+           </div>
+         )}
+ 
+-        <div className="grid gap-2">
++        <div className="grid gap-2" aria-busy={loading}>
++          {loading && <p role="status" className="text-sm text-muted">Loading projects…</p>}
+           {sorted.map(p => (
+             <Link key={p.id} href={`/projects/${p.id}`} className="studio-card block p-3 hover:bg-white/85">
+               <div className="flex items-start justify-between gap-3">
+@@ -139,32 +166,31 @@ export default function ProjectsPage() {
+                   </div>
+                 </div>
+                 <div className="shrink-0 text-right">
+-                  <div className="text-xs text-muted">{timeAgo(p.last_activity)}</div>
+-                  {p.active_step && <div className="mt-0.5 text-[10px] text-accent">{p.active_step}</div>}
++                  <div className="text-xs text-muted">{timeAgo(p.summary?.last_activity ?? null)}</div>
++                  {p.summary?.active_step && <div className="mt-0.5 text-[10px] text-accent">{p.summary.active_step}</div>}
+                 </div>
+               </div>
+-              <div className="mt-2 flex items-center gap-2">
++              {p.summary && <div className="mt-2 flex items-center gap-2">
+                 <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stonepanel">
+                   <div
+                     className="h-full rounded-full bg-accent transition-all"
+-                    style={{ width: `${p.progress_pct}%` }}
++                    style={{ width: `${p.summary.progress_pct}%` }}
+                   />
+                 </div>
+                 <span className="text-[10px] tabular-nums text-muted">
+-                  {p.completed_steps}/{p.total_steps} · {p.progress_pct}%
++                  {p.summary.completed_steps}/{p.summary.total_steps} · {p.summary.progress_pct}%
+                 </span>
+-              </div>
++              </div>}
+               <div className="mt-1.5 flex items-center gap-3 text-[10px] text-muted">
+-                <span>{p.output_count} outputs</span>
+-                <span>{p.message_count} messages</span>
++                {p.summary && <><span>{p.summary.output_count} outputs</span><span>{p.summary.message_count} messages</span></>}
+                 <span className="rounded-full bg-stonepanel/60 px-1.5 py-0.5">{p.stage}</span>
+               </div>
+             </Link>
+           ))}
+-          {sorted.length === 0 && projects.length === 0 && (
++          {!loading && !error && sorted.length === 0 && projects.length === 0 && (
+             <p className="text-sm text-muted">No projects yet. Click &quot;New Project&quot; to get started.</p>
+           )}
+-          {sorted.length === 0 && projects.length > 0 && (
++          {!loading && sorted.length === 0 && projects.length > 0 && (
+             <p className="text-sm text-muted">No projects match this filter.</p>
+           )}
+         </div>
+diff --git a/apps/web/app/register/page.tsx b/apps/web/app/register/page.tsx
+index a9e609c..75f068a 100644
+--- a/apps/web/app/register/page.tsx
++++ b/apps/web/app/register/page.tsx
+@@ -1,33 +1,54 @@
+ "use client";
+-import { useState } from "react";
++import { useEffect, useRef, useState } from "react";
+ import { api } from "@/lib/api";
+ import { useRouter } from "next/navigation";
+ import Link from "next/link";
+ 
+ export default function RegisterPage() {
+   const router = useRouter();
+-  const [name, setName] = useState("Brand Strategist");
++  const [name, setName] = useState("");
+   const [email, setEmail] = useState("");
+-  const [password, setPassword] = useState("password123");
++  const [password, setPassword] = useState("");
+   const [error, setError] = useState("");
++  const [submitting, setSubmitting] = useState(false);
++  const [ready, setReady] = useState(false);
++  const pendingRef = useRef(false);
++  const mounted = useRef(false);
++  useEffect(() => {
++    mounted.current = true;
++    setReady(true);
++    return () => { mounted.current = false; };
++  }, []);
+   async function submit(e: React.FormEvent) {
+-    e.preventDefault(); setError("");
++    e.preventDefault();
++    if (pendingRef.current) return;
++    pendingRef.current = true;
++    setSubmitting(true);
++    setError("");
+     try {
+-      await api<{ access_token: string }>("/auth/register", { method: "POST", body: JSON.stringify({ name, email, password }) });
+-      router.push("/projects");
+-    } catch (err: any) { setError(err.message); }
++      await api("/auth/register", { method: "POST", body: JSON.stringify({ name: name.trim(), email: email.trim(), password }) });
++      if (mounted.current) router.replace("/projects");
++    } catch (err) {
++      if (!mounted.current) return;
++      setError(err instanceof TypeError ? "Could not connect. Check your connection and try again." : err instanceof Error ? err.message : "Please try again.");
++      pendingRef.current = false;
++      setSubmitting(false);
++    }
+   }
+   return (
+     <main className="flex min-h-screen items-center justify-center p-6">
+-      <form onSubmit={submit} className="studio-card w-full max-w-md p-8">
+-        <div className="label mb-4">BrandStack Studio</div>
++      <form onSubmit={submit} className="studio-card w-full max-w-md p-8" aria-busy={submitting}>
++        <Link href="/" className="label mb-4 block">BrandStack Studio</Link>
+         <h1 className="mb-6 text-3xl font-semibold">Create account</h1>
+-        <div className="space-y-4">
+-          <div><label className="label">Name</label><input className="input mt-2" value={name} onChange={e => setName(e.target.value)} /></div>
+-          <div><label className="label">Email</label><input className="input mt-2" value={email} onChange={e => setEmail(e.target.value)} /></div>
+-          <div><label className="label">Password</label><input className="input mt-2" type="password" value={password} onChange={e => setPassword(e.target.value)} /></div>
+-          {error && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+-          <button className="studio-button w-full">Create account</button>
++        <fieldset disabled={submitting} className="space-y-4">
++          <div><label htmlFor="auth-name" className="label">Name</label><input id="auth-name" name="name" autoComplete="name" className="input mt-2" value={name} onChange={e => setName(e.target.value)} /></div>
++          <div><label htmlFor="auth-email" className="label">Email</label><input id="auth-email" name="email" type="email" required autoComplete="username" className="input mt-2" value={email} onChange={e => setEmail(e.target.value)} /></div>
++          <div><label htmlFor="auth-password" className="label">Password</label><input id="auth-password" name="password" className="input mt-2" type="password" required minLength={8} autoComplete="new-password" aria-describedby="password-hint" value={password} onChange={e => setPassword(e.target.value)} /></div>
++          <p id="password-hint" className="text-xs text-muted">Use at least 8 characters.</p>
++        </fieldset>
++        <div className="mt-4 space-y-4">
++          {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
++          <button disabled={!ready || submitting} className="studio-button w-full" type="submit">{submitting ? "Creating account…" : "Create account"}</button>
+           <p className="text-center text-sm text-muted">Have an account? <Link href="/login" className="text-ink underline">Log in</Link></p>
+         </div>
+       </form>
+diff --git a/apps/web/app/settings/page.tsx b/apps/web/app/settings/page.tsx
+index 79d5548..8a3660f 100644
+--- a/apps/web/app/settings/page.tsx
++++ b/apps/web/app/settings/page.tsx
+@@ -1,13 +1,34 @@
+ "use client";
+-import { useEffect, useState } from "react";
+-import { api } from "@/lib/api";
++import { useEffect, useRef, useState } from "react";
++import { api, ApiError } from "@/lib/api";
++import { useRouter } from "next/navigation";
+ import { TopNav } from "@/components/TopNav";
+ 
+-type Organization = { id: number; name: string; slug: string; created_at: string };
++type Branding = { primary_color: string; secondary_color: string; portal_welcome_message: string };
++type Organization = { id: number; name: string; slug: string; created_at: string } & Partial<Branding>;
++function brandingFor(org?: Organization): Branding {
++  return { primary_color: org?.primary_color || "#242321", secondary_color: org?.secondary_color || "#F6F1EA", portal_welcome_message: org?.portal_welcome_message ?? "Welcome to your project review." };
++}
++function sameBranding(a: Branding, b: Branding) {
++  return a.primary_color === b.primary_color && a.secondary_color === b.secondary_color && a.portal_welcome_message === b.portal_welcome_message;
++}
+ type ProviderKey = { id: number; provider: string; label: string; default_model: string; is_default: boolean };
+ type ModelInfo = { provider: string; model: string; label: string; good_for: string[] };
+ 
+ export default function SettingsPage() {
++  const router = useRouter();
++  const [reloadCount, setReloadCount] = useState(0);
++  const [keysLoading, setKeysLoading] = useState(true);
++  const [orgsLoading, setOrgsLoading] = useState(true);
++  const [modelsLoading, setModelsLoading] = useState(true);
++  const [keysError, setKeysError] = useState("");
++  const [orgsError, setOrgsError] = useState("");
++  const [modelsError, setModelsError] = useState("");
++  const [keyError, setKeyError] = useState("");
++  const [keyNotice, setKeyNotice] = useState("");
++  const [keyAction, setKeyAction] = useState("");
++  const keyPending = useRef(false);
++  const [isDefaultKey, setIsDefaultKey] = useState(true);
+   const [keys, setKeys] = useState<ProviderKey[]>([]);
+   const [models, setModels] = useState<ModelInfo[]>([]);
+   const [provider, setProvider] = useState("openrouter");
+@@ -15,24 +36,108 @@ export default function SettingsPage() {
+   const [defaultModel, setDefaultModel] = useState("");
+   const [apiKey, setApiKey] = useState("");
+   const [showKeyForm, setShowKeyForm] = useState(false);
+-  const [orgs, setOrgs] = useState<(Organization & { primary_color?: string; secondary_color?: string; portal_welcome_message?: string })[]>([]);
++  const [orgs, setOrgs] = useState<Organization[]>([]);
+   const [selectedOrg, setSelectedOrg] = useState("");
+-  const [primaryColor, setPrimaryColor] = useState("#242321");
+-  const [secondaryColor, setSecondaryColor] = useState("#F6F1EA");
+-  const [welcomeMessage, setWelcomeMessage] = useState("Welcome to your project review.");
+-  async function load() { setKeys(await api<ProviderKey[]>("/provider-keys")); const loaded = await api<typeof orgs>("/organizations"); setOrgs(loaded); if (loaded[0]) { setSelectedOrg(String(loaded[0].id)); setPrimaryColor(loaded[0].primary_color || primaryColor); setSecondaryColor(loaded[0].secondary_color || secondaryColor); setWelcomeMessage(loaded[0].portal_welcome_message || welcomeMessage); } }
++  const [brandingDrafts, setBrandingDrafts] = useState<Record<string, Branding>>({});
++  const [brandingSaving, setBrandingSaving] = useState("");
++  const brandingPending = useRef(false);
++  const [brandingNotice, setBrandingNotice] = useState<{orgId: string; message: string; failed: boolean} | null>(null);
++  const selectedOrganization = orgs.find(org => String(org.id) === selectedOrg);
++  const branding = brandingDrafts[selectedOrg] || brandingFor(selectedOrganization);
++  function updateBrandingDraft(change: Partial<Branding>) {
++    setBrandingDrafts(previous => ({ ...previous, [selectedOrg]: { ...(previous[selectedOrg] || brandingFor(selectedOrganization)), ...change } }));
++    setBrandingNotice(null);
++  }
++  async function saveBranding() {
++    if (!selectedOrganization || orgsLoading || brandingPending.current) return;
++    brandingPending.current = true;
++    const orgId = selectedOrg;
++    const submitted = { ...branding };
++    setBrandingSaving(orgId);
++    setBrandingNotice(null);
++    try {
++      const result = await api<Organization>(`/organizations/${orgId}/branding`, { method: "PATCH", body: JSON.stringify(submitted) });
++      setOrgs(previous => previous.map(org => String(org.id) === orgId ? { ...org, ...submitted, ...result } : org));
++      setBrandingDrafts(previous => {
++        if (!previous[orgId] || !sameBranding(previous[orgId], submitted)) return previous;
++        const next = { ...previous };
++        delete next[orgId];
++        return next;
++      });
++      setBrandingNotice({ orgId, message: "Branding saved.", failed: false });
++    } catch (err) {
++      setBrandingNotice({ orgId, message: err instanceof Error ? err.message : "Could not save branding. Please try again.", failed: true });
++    } finally {
++      brandingPending.current = false;
++      setBrandingSaving("");
++    }
++  }
+   useEffect(() => {
+-    load().catch(console.error);
+-    api<ModelInfo[]>("/models").then(setModels).catch(console.error);
+-  }, []);
++    let cancelled = false;
++    function loadError(err: unknown, setError: (value: string) => void) {
++      if (cancelled) return;
++      setError(err instanceof Error ? err.message : "Could not load settings. Please try again.");
++      if (err instanceof ApiError && err.status === 401) router.replace("/login");
++    }
++    setKeysLoading(true); setOrgsLoading(true); setModelsLoading(true);
++    setKeysError(""); setOrgsError(""); setModelsError("");
++    api<ProviderKey[]>("/provider-keys").then(loaded => {
++      if (!cancelled) setKeys(loaded);
++    }).catch(err => loadError(err, setKeysError)).finally(() => { if (!cancelled) setKeysLoading(false); });
++    api<Organization[]>("/organizations").then(loaded => {
++      if (cancelled) return;
++      setOrgs(loaded);
++      setSelectedOrg(previous => loaded.some(org => String(org.id) === previous) ? previous : String(loaded[0]?.id || ""));
++    }).catch(err => loadError(err, setOrgsError)).finally(() => { if (!cancelled) setOrgsLoading(false); });
++    api<ModelInfo[]>("/models").then(loaded => {
++      if (!cancelled) setModels(loaded);
++    }).catch(err => loadError(err, setModelsError)).finally(() => { if (!cancelled) setModelsLoading(false); });
++    return () => { cancelled = true; };
++  }, [reloadCount, router]);
+   const providerModels = models.filter(m => m.provider === provider);
+-  useEffect(() => { if (providerModels.length > 0 && !providerModels.find(m => m.model === defaultModel)) setDefaultModel(providerModels[0].model); }, [provider, models]);
++  useEffect(() => {
++    if (!providerModels.some(m => m.model === defaultModel)) setDefaultModel(providerModels[0]?.model || "");
++  }, [provider, models]);
++  function openKeyForm() {
++    setIsDefaultKey(keys.length === 0 || !!keys.find(key => key.provider === provider)?.is_default);
++    setKeyError(""); setKeyNotice(""); setShowKeyForm(true);
++  }
+   async function save(e: React.FormEvent) {
+     e.preventDefault();
+-    await api("/provider-keys", { method: "POST", body: JSON.stringify({ provider, label, default_model: defaultModel, api_key: apiKey, is_default: true }) });
+-    setApiKey(""); setShowKeyForm(false); await load();
++    if (keyPending.current || keysLoading || modelsLoading || modelsError) return;
++    setKeyError(""); setKeyNotice("");
++    if (!apiKey.trim()) { setKeyError("Enter an API key."); return; }
++    if (!defaultModel) { setKeyError("Choose a default model."); return; }
++    keyPending.current = true;
++    setKeyAction("save");
++    try {
++      const result = await api<ProviderKey>("/provider-keys", { method: "POST", body: JSON.stringify({ provider, label: label.trim(), default_model: defaultModel, api_key: apiKey.trim(), is_default: isDefaultKey }) });
++      setKeys(previous => [...previous.filter(key => key.provider !== result.provider).map(key => result.is_default ? { ...key, is_default: false } : key), result]);
++      setApiKey(""); setShowKeyForm(false); setKeyNotice("Provider key saved.");
++    } catch (err) {
++      setKeyError(err instanceof Error ? err.message : "Could not save the provider key. Please try again.");
++    } finally {
++      keyPending.current = false;
++      setKeyAction("");
++    }
+   }
+-  async function remove(id: number) { await api(`/provider-keys/${id}`, { method: "DELETE" }); await load(); }
++  async function remove(id: number) {
++    if (keyPending.current || keysLoading) return;
++    keyPending.current = true;
++    setKeyAction(`remove:${id}`);
++    setKeyError(""); setKeyNotice("");
++    try {
++      await api(`/provider-keys/${id}`, { method: "DELETE" });
++      setKeys(previous => previous.filter(key => key.id !== id));
++      setKeyNotice("Provider key removed.");
++    } catch (err) {
++      setKeyError(err instanceof Error ? err.message : "Could not remove the provider key. Please try again.");
++    } finally {
++      keyPending.current = false;
++      setKeyAction("");
++    }
++  }
++  function retryLoad() { if (!keyPending.current && !brandingPending.current) setReloadCount(value => value + 1); }
+   return (
+     <main className="min-h-screen">
+       <TopNav />
+@@ -41,47 +146,66 @@ export default function SettingsPage() {
+         <h1 className="mt-2 text-2xl font-semibold">AI Configuration</h1>
+         <p className="mt-2 text-sm text-muted">Configure model providers for AI-powered features. Keys are encrypted before storage.</p>
+ 
+-        <section className="studio-card mt-6 p-5">
+-          <div className="label">Client portal branding</div>
++        <section aria-labelledby="branding-title" className="studio-card mt-6 p-5">
++          <h2 id="branding-title" className="label">Client portal branding</h2>
+           <p className="mt-2 text-sm text-muted">Customize the white-labeled review experience for your clients.</p>
+-          {orgs.length > 0 ? <div className="mt-4 space-y-3"><select className="input" value={selectedOrg} onChange={e => setSelectedOrg(e.target.value)}>{orgs.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}</select><div className="grid grid-cols-2 gap-3"><label className="text-xs">Primary color<input className="input mt-1 h-10 p-1" type="color" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)} /></label><label className="text-xs">Secondary color<input className="input mt-1 h-10 p-1" type="color" value={secondaryColor} onChange={e => setSecondaryColor(e.target.value)} /></label></div><textarea className="input" rows={2} value={welcomeMessage} onChange={e => setWelcomeMessage(e.target.value)} placeholder="Welcome message" /><button className="studio-button text-sm" onClick={async () => { await api(`/organizations/${selectedOrg}/branding`, { method: "PATCH", body: JSON.stringify({ primary_color: primaryColor, secondary_color: secondaryColor, portal_welcome_message: welcomeMessage }) }); }}>Save branding</button></div> : <p className="mt-3 text-sm text-muted">Create an organization to configure portal branding.</p>}
++          {orgsLoading && <p role="status" className="mt-3 text-sm text-muted">Loading organizations…</p>}
++          {orgsError && <p role="alert" className="mt-3 text-sm text-red-700">{orgsError} <button disabled={!!keyAction || !!brandingSaving} className="underline" onClick={retryLoad}>Retry loading organizations</button></p>}
++          {orgs.length > 0 ? <div className="mt-4 space-y-3">
++            <label className="label" htmlFor="branding-organization">Organization</label>
++            <select id="branding-organization" className="input" value={selectedOrg} onChange={e => setSelectedOrg(e.target.value)}>{orgs.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}</select>
++            <fieldset disabled={orgsLoading || brandingSaving === selectedOrg} className="space-y-3">
++              <div className="grid grid-cols-2 gap-3">
++                <label className="text-xs">Primary color<input className="input mt-1 h-10 p-1" type="color" value={branding.primary_color} onChange={e => updateBrandingDraft({primary_color:e.target.value})} /></label>
++                <label className="text-xs">Secondary color<input className="input mt-1 h-10 p-1" type="color" value={branding.secondary_color} onChange={e => updateBrandingDraft({secondary_color:e.target.value})} /></label>
++              </div>
++              <label className="label" htmlFor="branding-welcome">Welcome message</label>
++              <textarea id="branding-welcome" className="input" rows={2} value={branding.portal_welcome_message} onChange={e => updateBrandingDraft({portal_welcome_message:e.target.value})} placeholder="Welcome message" />
++            </fieldset>
++            <button disabled={orgsLoading || !!orgsError || !!brandingSaving} className="studio-button text-sm" onClick={() => void saveBranding()}>{brandingSaving ? "Saving branding…" : "Save branding"}</button>
++            {brandingNotice?.orgId === selectedOrg && <p role={brandingNotice.failed ? "alert" : "status"} className={`text-sm ${brandingNotice.failed ? "text-red-700" : "text-emerald-700"}`}>{brandingNotice.message}</p>}
++          </div> : !orgsLoading && !orgsError ? <p className="mt-3 text-sm text-muted">Create an organization to configure portal branding.</p> : null}
++
+         </section>
+ 
+-        <div className="mt-6 space-y-3">
+-          {keys.length === 0 && (
+-            <div className="studio-card p-4 text-sm text-muted">No provider keys configured. Using mock mode. Add a key below to enable real AI.</div>
+-          )}
++        <section aria-labelledby="provider-keys-title" className="mt-6 space-y-3">
++          <h2 id="provider-keys-title" className="label">Provider keys</h2>
++          {keysLoading && <p role="status" className="text-sm text-muted">Loading provider keys…</p>}
++          {keysError && <p role="alert" className="text-sm text-red-700">{keysError} <button disabled={!!keyAction || !!brandingSaving} className="underline" onClick={retryLoad}>Retry loading provider keys</button></p>}
++          {modelsError && <p role="alert" className="text-sm text-red-700">Could not load model choices. {modelsError} <button disabled={!!keyAction || !!brandingSaving} className="underline" onClick={retryLoad}>Retry loading models</button></p>}
++          {keyError && <p role="alert" className="text-sm text-red-700">{keyError}</p>}
++          {keyNotice && <p role="status" className="text-sm text-emerald-700">{keyNotice}</p>}
++          {!keysLoading && !keysError && keys.length === 0 && <div className="studio-card p-4 text-sm text-muted">No provider keys configured. Using mock mode. Add a key below to enable real AI.</div>}
+           {keys.map(key => (
+-            <div key={key.id} className="studio-card flex items-center justify-between p-4">
+-              <div className="flex items-center gap-3">
++            <article aria-label={key.label || key.provider} key={key.id} className="studio-card flex items-center justify-between gap-3 p-4">
++              <div className="flex min-w-0 items-center gap-3">
+                 <span className={`rounded-full px-2 py-0.5 text-[11px] ${key.is_default ? "bg-ink text-paper" : "bg-stonepanel text-muted"}`}>{key.is_default ? "Default" : "Saved"}</span>
+-                <div>
+-                  <div className="font-medium">{key.label || key.provider}</div>
+-                  <div className="text-xs text-muted">{key.provider} · {key.default_model}</div>
++                <div className="min-w-0">
++                  <div className="break-words font-medium">{key.label || key.provider}</div>
++                  <div className="break-words text-xs text-muted">{key.provider} · {key.default_model}</div>
+                 </div>
+               </div>
+-              <button className="studio-button-secondary text-xs" onClick={() => remove(key.id)}>Remove</button>
+-            </div>
++              <button disabled={keysLoading || !!keyAction} aria-label={`Remove ${key.label || key.provider}`} className="studio-button-secondary shrink-0 text-xs" onClick={() => void remove(key.id)}>{keyAction === `remove:${key.id}` ? "Removing…" : "Remove"}</button>
++            </article>
+           ))}
+-        </div>
++          {showKeyForm ? (
++            <form onSubmit={save} className="studio-card mt-4 p-5" aria-busy={keyAction === "save"}>
++              <h3 className="label">Add Provider Key</h3>
++              <fieldset disabled={!!keyAction} className="mt-4 space-y-3">
++                <div><label htmlFor="key-provider" className="label">Provider</label><select id="key-provider" className="input mt-1" value={provider} onChange={e => { setProvider(e.target.value); setApiKey(""); setIsDefaultKey(keys.length === 0 || !!keys.find(key => key.provider === e.target.value)?.is_default); }}><option value="openrouter">OpenRouter</option><option value="nvidia">NVIDIA</option><option value="openai">OpenAI / GPT</option><option value="anthropic">Anthropic / Claude</option><option value="deepseek">DeepSeek</option><option value="qwen">Qwen</option></select></div>
++                <div><label htmlFor="key-label" className="label">Label</label><input id="key-label" className="input mt-1" value={label} onChange={e => setLabel(e.target.value)} placeholder="e.g. My OpenAI key" /></div>
++                <div><label htmlFor="key-model" className="label">Default model</label><select id="key-model" required disabled={modelsLoading || !!modelsError} className="input mt-1" value={defaultModel} onChange={e => setDefaultModel(e.target.value)}>{!providerModels.length && <option value="">{modelsLoading ? "Loading models…" : "No model choices available"}</option>}{providerModels.map(m => <option key={m.model} value={m.model}>{m.label}</option>)}</select></div>
++                <div><label htmlFor="key-secret" className="label">API key</label><input id="key-secret" required autoComplete="off" className="input mt-1" type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="sk-..." /></div>
++                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isDefaultKey} onChange={e => setIsDefaultKey(e.target.checked)} />Use as default provider</label>
++                <div className="flex gap-2">
++                  <button disabled={keysLoading || modelsLoading || !!modelsError || !defaultModel || !!keyAction} className="studio-button text-sm" type="submit">{keyAction === "save" ? "Saving key…" : "Save Key"}</button>
++                  <button className="studio-button-secondary text-sm" type="button" onClick={() => { setApiKey(""); setShowKeyForm(false); setKeyError(""); }}>Cancel</button>
++                </div>
++              </fieldset>
++            </form>
++          ) : <button disabled={keysLoading || !!keysError} className="studio-button-secondary mt-4 text-sm" onClick={openKeyForm}>+ Add Provider Key</button>}
++        </section>
+ 
+-        {showKeyForm ? (
+-          <form onSubmit={save} className="studio-card mt-4 p-5">
+-            <div className="label">Add Provider Key</div>
+-            <div className="mt-4 space-y-3">
+-              <div><label className="label">Provider</label><select className="input mt-1" value={provider} onChange={e => setProvider(e.target.value)}><option value="openrouter">OpenRouter</option><option value="nvidia">NVIDIA</option><option value="openai">OpenAI / GPT</option><option value="anthropic">Anthropic / Claude</option><option value="deepseek">DeepSeek</option><option value="qwen">Qwen</option></select></div>
+-              <div><label className="label">Label</label><input className="input mt-1" value={label} onChange={e => setLabel(e.target.value)} placeholder="e.g. My OpenAI key" /></div>
+-              <div><label className="label">Default model</label><select className="input mt-1" value={defaultModel} onChange={e => setDefaultModel(e.target.value)}>{providerModels.map(m => <option key={m.model} value={m.model}>{m.label}</option>)}</select></div>
+-              <div><label className="label">API key</label><input className="input mt-1" type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="sk-..." /></div>
+-              <div className="flex gap-2">
+-                <button className="studio-button text-sm" type="submit">Save Key</button>
+-                <button className="studio-button-secondary text-sm" type="button" onClick={() => setShowKeyForm(false)}>Cancel</button>
+-              </div>
+-            </div>
+-          </form>
+-        ) : (
+-          <button className="studio-button-secondary mt-4 text-sm" onClick={() => setShowKeyForm(true)}>+ Add Provider Key</button>
+-        )}
+       </div>
+     </main>
+   );
+diff --git a/apps/web/components/TopNav.tsx b/apps/web/components/TopNav.tsx
+index 62e98de..00d2a6d 100644
+--- a/apps/web/components/TopNav.tsx
++++ b/apps/web/components/TopNav.tsx
+@@ -2,21 +2,38 @@
+ import Link from "next/link";
+ import { useRouter } from "next/navigation";
+ import { api } from "@/lib/api";
++import { useRef, useState } from "react";
+ 
+ export function TopNav() {
+   const router = useRouter();
++  const [loggingOut, setLoggingOut] = useState(false);
++  const [error, setError] = useState("");
++  const pendingRef = useRef(false);
+   async function logout() {
+-    try { await api("/auth/logout", { method: "POST" }); } catch {}
+-    router.push("/login");
++    if (pendingRef.current) return;
++    pendingRef.current = true;
++    setLoggingOut(true);
++    setError("");
++    try {
++      await api("/auth/logout", { method: "POST" });
++      router.replace("/login");
++    } catch (err) {
++      setError(err instanceof Error ? `Could not log out. ${err.message}` : "Could not log out. Please try again.");
++      pendingRef.current = false;
++      setLoggingOut(false);
++    }
+   }
+   return (
+-    <div className="flex shrink-0 items-center justify-between border-b border-line bg-paper/80 px-6 py-2.5 backdrop-blur">
++    <header className="shrink-0 border-b border-line bg-paper/80 backdrop-blur">
++    <nav aria-label="Main navigation" className="flex flex-wrap items-center justify-between gap-2 px-6 py-2.5">
+       <Link href="/projects" className="text-base font-semibold tracking-tight">BrandStack Studio</Link>
+       <div className="flex items-center gap-4 text-sm">
+         <Link href="/projects" className="text-muted hover:text-ink">Projects</Link>
+         <Link href="/settings" className="text-muted hover:text-ink">Settings</Link>
+-        <button className="text-muted hover:text-ink" onClick={logout}>Log out</button>
++        <button disabled={loggingOut} className="text-muted hover:text-ink" onClick={logout}>{loggingOut ? "Logging out…" : "Log out"}</button>
+       </div>
+-    </div>
++    </nav>
++    {error && <p role="alert" className="px-6 pb-2 text-sm text-red-700">{error}</p>}
++    </header>
+   );
+ }
+diff --git a/apps/web/components/workspace/BriefEditor.tsx b/apps/web/components/workspace/BriefEditor.tsx
+index bb7690b..541b63b 100644
+--- a/apps/web/components/workspace/BriefEditor.tsx
++++ b/apps/web/components/workspace/BriefEditor.tsx
+@@ -13,89 +13,127 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
+   const [saved, setSaved] = useState(false);
+   const [loaded, setLoaded] = useState(false);
+   const [expanded, setExpanded] = useState(false);
+-  const [dirty, setDirty] = useState(false);
++  const [savedFields, setSavedFields] = useState<Record<string, string>>({});
++  const [savedMarkdown, setSavedMarkdown] = useState("");
++  const [saving, setSaving] = useState(false);
++  const [error, setError] = useState("");
++  const [loadAttempt, setLoadAttempt] = useState(0);
++  const savingRef = useRef(false);
++  const generationRef = useRef(0);
++  const noticeTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
++  const dirty = mode === "structured"
++    ? Object.keys({ ...savedFields, ...fieldValues }).some(key => (savedFields[key] || "") !== (fieldValues[key] || ""))
++    : markdown !== savedMarkdown;
+   const [autoFilled, setAutoFilled] = useState(false);
+-  const savedFieldsRef = useRef<Record<string, string>>({});
+-  const savedMarkdownRef = useRef("");
+ 
+   useEffect(() => {
++    const generation = ++generationRef.current;
++    setLoaded(false);
++    setError("");
++    setSaved(false);
++    setSaving(false);
++    savingRef.current = false;
+     Promise.all([
+       api<{ content_markdown: string; content_json: string }>(`/projects/${projectId}/brief`),
+       api<{ fields: BriefSection[]; project_type: string }>(`/projects/${projectId}/brief-fields`),
+     ]).then(([briefRes, fieldsRes]) => {
++      if (generation !== generationRef.current) return;
++      setFieldValues({});
++      setSavedFields({});
++      setMarkdown(briefRes.content_markdown || "");
++      setSavedMarkdown(briefRes.content_markdown || "");
+       setSections(fieldsRes.fields);
+       let parsedJson: any = {};
+       try { parsedJson = typeof briefRes.content_json === "string" ? JSON.parse(briefRes.content_json) : (briefRes.content_json || {}); } catch {}
+       if (parsedJson.fields) {
+         setFieldValues(parsedJson.fields);
+-        savedFieldsRef.current = { ...parsedJson.fields };
++        setSavedFields({ ...parsedJson.fields });
+         setMarkdown(briefRes.content_markdown || "");
+-        savedMarkdownRef.current = briefRes.content_markdown || "";
++        setSavedMarkdown(briefRes.content_markdown || "");
+         setMode("structured");
+       } else if (briefRes.content_markdown && briefRes.content_markdown.trim()) {
+         setMarkdown(briefRes.content_markdown);
+-        savedMarkdownRef.current = briefRes.content_markdown;
++        setSavedMarkdown(briefRes.content_markdown);
+         setMode("markdown");
+       } else {
+         setMode("structured");
+       }
+-      setDirty(false);
+       setLoaded(true);
+-    }).catch(console.error);
+-  }, [projectId]);
++    }).catch(err => {
++      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not load the brief.");
++    });
++    return () => {
++      generationRef.current++;
++      noticeTimers.current.forEach(clearTimeout);
++      noticeTimers.current = [];
++    };
++  }, [projectId, loadAttempt]);
+ 
+   function updateField(key: string, value: string) {
+-    setFieldValues(prev => {
+-      const next = { ...prev, [key]: value };
+-      const changed = JSON.stringify(next) !== JSON.stringify(savedFieldsRef.current);
+-      setDirty(changed);
+-      return next;
+-    });
++    setFieldValues(prev => ({ ...prev, [key]: value }));
+   }
+ 
+   async function save() {
+-    if (mode === "structured") {
+-      await api(`/projects/${projectId}/brief`, {
+-        method: "PUT",
+-        body: JSON.stringify({ content_markdown: "", content_json: { fields: fieldValues } }),
+-      });
+-    } else {
+-      await api(`/projects/${projectId}/brief`, {
++    if (savingRef.current || !dirty) return;
++    savingRef.current = true;
++    setSaving(true);
++    setError("");
++    setSaved(false);
++    const generation = generationRef.current;
++    const submittedFields = { ...fieldValues };
++    const submittedMarkdown = markdown;
++    const submittedMode = mode;
++    try {
++      const result = await api<{ content_markdown: string }>(`/projects/${projectId}/brief`, {
+         method: "PUT",
+-        body: JSON.stringify({ content_markdown: markdown, content_json: {} }),
++        body: JSON.stringify(submittedMode === "structured"
++          ? { content_markdown: "", content_json: { fields: submittedFields } }
++          : { content_markdown: submittedMarkdown, content_json: {} }),
+       });
++      if (generation !== generationRef.current) return;
++      if (submittedMode === "structured") {
++        setSavedFields(submittedFields);
++        // Update the alternate view only when it has no local edits.
++        if (typeof result.content_markdown === "string") {
++          setMarkdown(previous => previous === savedMarkdown ? result.content_markdown : previous);
++          setSavedMarkdown(result.content_markdown);
++        }
++      } else {
++        setSavedMarkdown(submittedMarkdown);
++      }
++      setSaved(true);
++      noticeTimers.current.push(setTimeout(() => setSaved(false), 1600));
++      onSaved?.();
++    } catch (err) {
++      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not save the brief. Please try again.");
++    } finally {
++      if (generation === generationRef.current) {
++        savingRef.current = false;
++        setSaving(false);
++      }
+     }
+-    onSaved?.();
+-    savedFieldsRef.current = { ...fieldValues };
+-    savedMarkdownRef.current = markdown;
+-    setDirty(false);
+-    setSaved(true); setTimeout(() => setSaved(false), 1600);
+   }
+ 
+   async function refreshFromServer() {
++    const generation = generationRef.current;
+     try {
+       const briefRes = await api<{ content_markdown: string; content_json: string }>(`/projects/${projectId}/brief`);
++      if (generation !== generationRef.current) return;
+       let parsedJson: any = {};
+       try { parsedJson = typeof briefRes.content_json === "string" ? JSON.parse(briefRes.content_json) : (briefRes.content_json || {}); } catch {}
+       if (parsedJson.fields) {
+-        const newFields = parsedJson.fields;
+-        // Only update if there are new/changed values the user hasn't manually edited
++        const newFields = parsedJson.fields as Record<string, string>;
++        // Merge server updates only into values the user has not changed.
+         setFieldValues(prev => {
+           const merged = { ...prev };
+-          let changed = false;
+           for (const [key, val] of Object.entries(newFields)) {
+-            if (val && !prev[key]) {
+-              merged[key] = val as string;
+-              changed = true;
+-            }
+-          }
+-          if (changed) {
+-            savedFieldsRef.current = { ...merged };
+-            setAutoFilled(true);
+-            setTimeout(() => setAutoFilled(false), 2000);
++            if ((prev[key] || "") === (savedFields[key] || "")) merged[key] = val;
+           }
+-          return changed ? merged : prev;
++          return merged;
+         });
++        setSavedFields({ ...newFields });
++        setAutoFilled(true);
++        noticeTimers.current.push(setTimeout(() => setAutoFilled(false), 2000));
+       }
+     } catch (e) {
+       // ignore refresh errors
+@@ -109,7 +147,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
+     }
+     window.addEventListener("brief_updated", handleBriefUpdated);
+     return () => window.removeEventListener("brief_updated", handleBriefUpdated);
+-  }, [projectId]);
++  }, [projectId, savedFields]);
+ 
+   const filledCount = Object.values(fieldValues).filter(v => v && v.trim()).length;
+   const totalFields = sections.reduce((acc, s) => acc + s.fields.length, 0);
+@@ -117,6 +155,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
+   if (!loaded) return (
+     <div className="shrink-0 border-b border-line bg-white/35 px-4 py-2">
+       <div className="label">Project Brief</div>
++      {error && <div role="alert" className="mt-1 text-xs text-red-700">{error} <button className="underline" onClick={() => setLoadAttempt(value => value + 1)}>Retry</button></div>}
+     </div>
+   );
+ 
+@@ -143,11 +182,11 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
+             <div className="flex rounded-md border border-line bg-white/60 p-0.5">
+               <button
+                 className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${mode === "structured" ? "bg-ink text-paper" : "text-muted hover:text-ink"}`}
+-                onClick={() => setMode("structured")}
++                disabled={saving} onClick={() => setMode("structured")}
+               >Form</button>
+               <button
+                 className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${mode === "markdown" ? "bg-ink text-paper" : "text-muted hover:text-ink"}`}
+-                onClick={() => setMode("markdown")}
++                disabled={saving} onClick={() => setMode("markdown")}
+               >MD</button>
+             </div>
+           )}
+@@ -157,11 +196,12 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
+           <button
+             className={`rounded-full border px-2.5 py-1 text-[11px] transition ${dirty ? "border-amber-500 bg-amber-50 text-amber-700 hover:bg-amber-100" : "border-line hover:bg-stonepanel"}`}
+             onClick={save}
+-            disabled={!dirty && !saved}
+-          >{saved ? "Saved" : dirty ? "Save *" : "Save"}</button>
++            disabled={saving || !dirty}
++          >{saving ? "Saving…" : dirty ? "Save *" : saved ? "Saved" : "Save"}</button>
+         </div>
+       </div>
+ 
++      {error && <p role="alert" className="px-4 pb-2 text-xs text-red-700">{error}</p>}
+       {expanded && (
+         <div className="max-h-[280px] overflow-y-auto px-4 pb-3">
+           {totalFields > 0 && mode === "structured" && (
+@@ -205,7 +245,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
+             <textarea
+               className="input min-h-[80px] px-2 py-1 font-mono text-xs leading-4"
+               value={markdown}
+-              onChange={e => { setMarkdown(e.target.value); setDirty(e.target.value !== savedMarkdownRef.current); }}
++              onChange={e => setMarkdown(e.target.value)}
+               placeholder="# Project Brief..."
+             />
+           )}
+diff --git a/apps/web/components/workspace/OutputLibrary.tsx b/apps/web/components/workspace/OutputLibrary.tsx
+index ec29f20..b1fff41 100644
+--- a/apps/web/components/workspace/OutputLibrary.tsx
++++ b/apps/web/components/workspace/OutputLibrary.tsx
+@@ -1,6 +1,6 @@
+ "use client";
+ import { api, OutputDocument, OutputVersion, ApprovalRecordOut, askAIOnText } from "@/lib/api";
+-import { useState, useEffect } from "react";
++import { useState, useEffect, useRef } from "react";
+ import { Sparkles } from "lucide-react";
+ 
+ const statusClasses: Record<string, string> = {
+@@ -23,7 +23,7 @@ const categoryTabs = [
+   { key: "client", label: "Client", types: ["client_review", "client_email", "final_handover", "critique"] },
+ ];
+ 
+-export function OutputLibrary({ projectId, outputs, reload }: { projectId: number; outputs: OutputDocument[]; reload: () => void }) {
++export function OutputLibrary({ projectId, outputs, reload }: { projectId: number; outputs: OutputDocument[]; reload: () => void | Promise<void> }) {
+   const [critique, setCritique] = useState("");
+   const [critiqueScores, setCritiqueScores] = useState<Record<string, string>>({});
+   const [activeTab, setActiveTab] = useState("all");
+@@ -33,6 +33,33 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
+   const [versions, setVersions] = useState<OutputVersion[]>([]);
+   const [showVersions, setShowVersions] = useState<number | null>(null);
+   const [error, setError] = useState("");
++  const [editNotice, setEditNotice] = useState("");
++  const [pending, setPending] = useState<Record<string, boolean>>({});
++  const pendingRef = useRef(new Set<string>());
++  const editTextarea = useRef<HTMLTextAreaElement>(null);
++  const editorGeneration = useRef(0);
++  const drafts = useRef<Record<number, { title: string; content: string }>>({});
++  const editor = useRef<{ id: number | null; title: string; content: string }>({ id: null, title: "", content: "" });
++  function updateEdit(change: Partial<{title: string; content: string}>) {
++    const next = { ...editor.current, ...change };
++    editor.current = next;
++    if (next.id !== null) drafts.current[next.id] = { title: next.title, content: next.content };
++    setEditTitle(next.title); setEditContent(next.content);
++    setEditNotice("");
++  }
++  async function runAction(key: string, action: () => Promise<void>) {
++    if (pendingRef.current.has(key)) return;
++    pendingRef.current.add(key);
++    setPending(previous => ({ ...previous, [key]: true }));
++    setError("");
++    try { await action(); }
++    catch (err) { setError(err instanceof Error ? err.message : "Could not complete this action. Please try again."); }
++    finally {
++      pendingRef.current.delete(key);
++      setPending(previous => { const next = { ...previous }; delete next[key]; return next; });
++    }
++  }
++
+   const [exportTemplate, setExportTemplate] = useState("strategy_deck");
+   const [visualStyle, setVisualStyle] = useState("editorial_minimal");
+   const [showExports, setShowExports] = useState(false);
+@@ -83,47 +110,76 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
+   }, [projectId, reload]);
+ 
+   async function runCritique(id: number) {
+-    const res = await api<{ content_markdown: string; scores_json: string | object }>(`/outputs/${id}/critique`, { method: "POST", body: JSON.stringify({ mode: critiqueMode }) });
+-    setCritique(res.content_markdown);
+-    const scores = typeof res.scores_json === "string" ? JSON.parse(res.scores_json) : res.scores_json;
+-    setCritiqueScores(scores || {});
+-    setCritiqueId(id);
++    await runAction(`critique:${id}`, async () => {
++      const res = await api<{ content_markdown: string; scores_json: string | object }>(`/outputs/${id}/critique`, { method: "POST", body: JSON.stringify({ mode: critiqueMode }) });
++      setCritique(res.content_markdown);
++      const scores = typeof res.scores_json === "string" ? JSON.parse(res.scores_json) : res.scores_json;
++      setCritiqueScores(scores || {});
++      setCritiqueId(id);
++    });
+   }
+   async function submitForReview(id: number) {
+-    await api(`/outputs/${id}/submit`, { method: "POST", body: JSON.stringify({}) });
+-    await reload();
++    await runAction(`submit:${id}`, async () => {
++      await api(`/outputs/${id}/submit`, { method: "POST", body: JSON.stringify({}) });
++      await reload();
++    });
+   }
+   async function approveOutput(id: number) {
+-    await api(`/outputs/${id}/approve`, { method: "POST", body: JSON.stringify({}) });
+-    await reload();
++    await runAction(`approve:${id}`, async () => {
++      await api(`/outputs/${id}/approve`, { method: "POST", body: JSON.stringify({}) });
++      await reload();
++    });
+   }
+   async function rejectOutput(id: number) {
+-    await api(`/outputs/${id}/reject`, { method: "POST", body: JSON.stringify({}) });
+-    await reload();
++    await runAction(`reject:${id}`, async () => {
++      await api(`/outputs/${id}/reject`, { method: "POST", body: JSON.stringify({}) });
++      await reload();
++    });
+   }
+   async function loadApprovals(id: number) {
+-    const a = await api<ApprovalRecordOut[]>(`/outputs/${id}/approvals`);
+-    setApprovals(a);
+-    setShowApprovals(id);
++    await runAction(`approvals:${id}`, async () => {
++      const result = await api<ApprovalRecordOut[]>(`/outputs/${id}/approvals`);
++      setApprovals(result); setShowApprovals(id);
++    });
+   }
+   async function updateStatus(id: number, status: string) {
+-    await api(`/outputs/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+-    await reload();
++    await runAction(`status:${id}`, async () => {
++      await api(`/outputs/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
++      await reload();
++    });
+   }
+-  async function startEdit(output: OutputDocument) {
+-    setEditingId(output.id);
+-    setEditTitle(output.title);
+-    setEditContent(output.content_markdown);
++  function startEdit(output: OutputDocument) {
++    editorGeneration.current++;
++    const draft = drafts.current[output.id] || { title: output.title, content: output.content_markdown };
++    drafts.current[output.id] = draft;
++    editor.current = { id: output.id, ...draft };
++    setEditingId(output.id); setEditTitle(draft.title); setEditContent(draft.content); setEditNotice(""); setError("");
++  }
++  function cancelEdit() {
++    editorGeneration.current++;
++    if (editor.current.id !== null) delete drafts.current[editor.current.id];
++    editor.current = { id: null, title: "", content: "" };
++    setEditingId(null); setEditNotice("");
+   }
+   async function saveEdit(id: number) {
+-    await api(`/outputs/${id}`, { method: "PUT", body: JSON.stringify({ title: editTitle, content_markdown: editContent, content_json: {} }) });
+-    setEditingId(null);
+-    await reload();
++    const submitted = { ...(drafts.current[id] || { title: editTitle, content: editContent }) };
++    await runAction(`save:${id}`, async () => {
++      await api(`/outputs/${id}`, { method: "PUT", body: JSON.stringify({ title: submitted.title, content_markdown: submitted.content, content_json: {} }) });
++      const currentDraft = drafts.current[id];
++      if (currentDraft?.title === submitted.title && currentDraft.content === submitted.content) {
++        delete drafts.current[id];
++        if (editor.current.id === id) { editor.current.id = null; setEditingId(null); }
++      } else if (editor.current.id === id) {
++        setEditNotice("Earlier edits saved. Your newer changes still need saving.");
++      }
++      await reload();
++    });
+   }
+   async function loadVersions(id: number) {
+-    const v = await api<OutputVersion[]>(`/outputs/${id}/versions`);
+-    setVersions(v);
+-    setShowVersions(id);
++    await runAction(`versions:${id}`, async () => {
++      const result = await api<OutputVersion[]>(`/outputs/${id}/versions`);
++      setVersions(result); setShowVersions(id);
++    });
+   }
+   async function exportFile(kind: "markdown" | "indesign" | "deck-json" | "docx" | "idml" | "pptx") {
+     const qs = `?template=${exportTemplate}&visual_style=${visualStyle}`;
+@@ -159,6 +215,8 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
+         <button className="text-[11px] text-muted hover:text-ink" onClick={() => setShowExports(!showExports)}>Export</button>
+       </div>
+ 
++      {error && <p role="alert" className="mb-2 rounded-md bg-red-50 p-2 text-xs text-red-700">{error}</p>}
++      {editNotice && <p role="status" className="mb-2 text-xs text-amber-700">{editNotice}</p>}
+       {collabNotice && (
+         <div className="mb-2 rounded-md bg-accent/10 px-2 py-1 text-[10px] text-accent transition-opacity">
+           {collabNotice}
+@@ -181,12 +239,12 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
+             </select>
+           </div>
+           <div className="mt-1.5 flex flex-wrap gap-1.5">
+-            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" onClick={() => exportFile("markdown")}>MD</button>
+-            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" onClick={() => exportFile("docx")}>DOCX</button>
+-            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" onClick={() => exportFile("deck-json")}>JSON</button>
+-            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" onClick={() => exportFile("indesign")}>IDJS</button>
+-            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" onClick={() => exportFile("idml")}>IDML</button>
+-            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" onClick={() => exportFile("pptx")}>PPTX</button>
++            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" disabled={pending["export:markdown"]} onClick={() => void runAction("export:markdown", () => exportFile("markdown"))}>MD</button>
++            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" disabled={pending["export:docx"]} onClick={() => void runAction("export:docx", () => exportFile("docx"))}>DOCX</button>
++            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" disabled={pending["export:deck-json"]} onClick={() => void runAction("export:deck-json", () => exportFile("deck-json"))}>JSON</button>
++            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" disabled={pending["export:indesign"]} onClick={() => void runAction("export:indesign", () => exportFile("indesign"))}>IDJS</button>
++            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" disabled={pending["export:idml"]} onClick={() => void runAction("export:idml", () => exportFile("idml"))}>IDML</button>
++            <button className="rounded-full border border-line px-2 py-0.5 text-[10px] hover:bg-white" disabled={pending["export:pptx"]} onClick={() => void runAction("export:pptx", () => exportFile("pptx"))}>PPTX</button>
+           </div>
+         </div>
+       )}
+@@ -206,11 +264,11 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
+           <div key={output.id} className="rounded-lg border border-line bg-white/70 p-2.5">
+             {editingId === output.id ? (
+               <div className="space-y-1.5">
+-                <input className="input text-xs" value={editTitle} onChange={e => setEditTitle(e.target.value)} />
+-                <textarea className="input min-h-[160px] text-xs" value={editContent} onChange={e => setEditContent(e.target.value)} />
++                <input className="input text-xs" value={editTitle} aria-label="Output title" onChange={e => updateEdit({title:e.target.value})} />
++                <textarea ref={editTextarea} className="input min-h-[160px] text-xs" value={editContent} aria-label="Output content" onChange={e => updateEdit({content:e.target.value})} />
+                 <div className="flex flex-wrap gap-1.5">
+-                  <button className="studio-button text-[11px] px-2.5 py-1" onClick={() => saveEdit(output.id)}>Save</button>
+-                  <button className="studio-button-secondary text-[11px] px-2.5 py-1" onClick={() => setEditingId(null)}>Cancel</button>
++                  <button disabled={pending[`save:${output.id}`] || askAILoading} className="studio-button text-[11px] px-2.5 py-1" onClick={() => void saveEdit(output.id)}>{pending[`save:${output.id}`] ? "Saving…" : "Save"}</button>
++                  <button className="studio-button-secondary text-[11px] px-2.5 py-1" onClick={cancelEdit}>Cancel</button>
+                   <div className="ml-auto flex items-center gap-1">
+                     <select className="input px-1.5 py-0.5 text-[10px] text-muted" value={askAIInstruction} onChange={e => setAskAIInstruction(e.target.value)}>
+                       <option value="improve">Improve</option>
+@@ -222,19 +280,30 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
+                     <button
+                       className="flex items-center gap-1 rounded-full border border-accent/30 px-2 py-0.5 text-[10px] text-accent hover:bg-accent/10 transition"
+                       onClick={async () => {
+-                        const selected = window.getSelection()?.toString() || editContent;
++                        const originalContent = editor.current.content;
++                        const textarea = editTextarea.current;
++                        const hasSelection = textarea && textarea.selectionEnd > textarea.selectionStart;
++                        const start = hasSelection ? textarea.selectionStart : 0;
++                        const end = hasSelection ? textarea.selectionEnd : originalContent.length;
++                        const selected = originalContent.slice(start, end);
+                         if (!selected.trim()) return;
++                        const generation = editorGeneration.current;
+                         setAskAILoading(true);
++                        setError("");
+                         try {
+                           const result = await askAIOnText(selected, askAIInstruction);
+-                          setEditContent(prev => prev.replace(selected, result));
++                          if (editor.current.id === output.id && editor.current.content === originalContent && editorGeneration.current === generation) {
++                            updateEdit({content: originalContent.slice(0, start) + result + originalContent.slice(end)});
++                          } else {
++                            setError("The output changed while AI was working. Your edits were kept; try again when ready.");
++                          }
+                         } catch (err: any) {
+                           setError(err.message || "AI request failed");
+                         } finally {
+                           setAskAILoading(false);
+                         }
+                       }}
+-                      disabled={askAILoading}
++                      disabled={askAILoading || pending[`save:${output.id}`]}
+                     >
+                       <Sparkles className="h-3 w-3" />
+                       {askAILoading ? "..." : "Ask AI"}
+@@ -248,6 +317,8 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
+                   <span className="min-w-0 flex-1 truncate text-[10px] uppercase tracking-wider text-muted">{output.output_type.replace(/_/g, " ")}</span>
+                   <select
+                     className={`rounded-full px-1.5 py-0.5 text-[9px] uppercase tracking-wider border-0 cursor-pointer ${statusClasses[output.status] || statusClasses.draft}`}
++                    aria-label={`Status for ${output.title}`}
++                    disabled={pending[`status:${output.id}`]}
+                     value={output.status}
+                     onChange={e => updateStatus(output.id, e.target.value)}
+                   >
+@@ -261,13 +332,13 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
+                     <option value="red_team">Red Team</option>
+                     <option value="internal">Internal</option>
+                   </select>
+-                  <button className="text-accent hover:underline" onClick={() => runCritique(output.id)}>Critique</button>
++                  <button className="text-accent hover:underline" disabled={pending[`critique:${output.id}`]} onClick={() => void runCritique(output.id)}>Critique</button>
+                   <button className="text-muted hover:text-ink" onClick={() => startEdit(output)}>Edit</button>
+-                  <button className="text-muted hover:text-ink" onClick={() => loadVersions(output.id)}>History</button>
+-                  <button className="text-muted hover:text-ink" onClick={() => loadApprovals(output.id)}>Approvals</button>
+-                  {output.status === "draft" && <button className="text-blue-600 hover:underline" onClick={() => submitForReview(output.id)}>Submit</button>}
+-                  {output.status === "reviewed" && <button className="text-green-600 hover:underline" onClick={() => approveOutput(output.id)}>Approve</button>}
+-                  {output.status === "reviewed" && <button className="text-red-600 hover:underline" onClick={() => rejectOutput(output.id)}>Reject</button>}
++                  <button className="text-muted hover:text-ink" disabled={pending[`versions:${output.id}`]} onClick={() => void loadVersions(output.id)}>History</button>
++                  <button className="text-muted hover:text-ink" disabled={pending[`approvals:${output.id}`]} onClick={() => void loadApprovals(output.id)}>Approvals</button>
++                  {output.status === "draft" && <button className="text-blue-600 hover:underline" disabled={pending[`submit:${output.id}`]} onClick={() => void submitForReview(output.id)}>Submit</button>}
++                  {output.status === "reviewed" && <button className="text-green-600 hover:underline" disabled={pending[`approve:${output.id}`]} onClick={() => void approveOutput(output.id)}>Approve</button>}
++                  {output.status === "reviewed" && <button className="text-red-600 hover:underline" disabled={pending[`reject:${output.id}`]} onClick={() => void rejectOutput(output.id)}>Reject</button>}
+                 </div>
+                 {showVersions === output.id && versions.length > 0 && (
+                   <div className="mt-2 space-y-1 border-t border-line pt-1.5">
+diff --git a/apps/web/e2e/qa-account.regression-1.spec.ts b/apps/web/e2e/qa-account.regression-1.spec.ts
+new file mode 100644
+index 0000000..2153e06
+--- /dev/null
++++ b/apps/web/e2e/qa-account.regression-1.spec.ts
+@@ -0,0 +1,227 @@
++import { test, expect, Page } from '@playwright/test';
++
++const orgs = [
++  {id:11,name:'Harbour Studio',slug:'harbour',created_at:'2026-01-01',primary_color:'#112233',secondary_color:'#ddeeff',portal_welcome_message:'Welcome to Harbour'},
++  {id:22,name:'Garden Studio',slug:'garden',created_at:'2026-01-01',primary_color:'#445566',secondary_color:'#aabbcc',portal_welcome_message:'Welcome to Garden'},
++];
++const existingKey={id:5,provider:'openai',label:'QA provider',default_model:'gpt-4.1',is_default:true};
++
++async function mockAccount(page: Page) {
++  await page.route('**/api/**',async route=>{
++    const path=new URL(route.request().url()).pathname.replace(/^\/api/,'');
++    let body: unknown=[];
++    if(path==='/organizations') body=orgs;
++    if(path==='/provider-keys') body=[existingKey];
++    if(path==='/models') body=[{provider:'openrouter',model:'qa/model',label:'QA model',good_for:[]}];
++    if(path==='/projects/dashboard/stats') body={total_projects:0,total_outputs:0,total_messages:0,total_critiques:0,projects_by_type:{},projects:[]};
++    if(path.startsWith('/auth/')) body={ok:true};
++    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
++  });
++}
++
++test.beforeEach(async ({page})=>{await mockAccount(page);});
++
++// Regression: QA-007 — account forms had prefilled credentials, unlabeled fields, and duplicate submissions.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++for(const mode of ['login','register']) {
++  const submitName=mode==='login' ? 'Log in' : 'Create account';
++  test(`${mode} starts with blank accessible credentials and validates email before submitting`,async ({page})=>{
++    let requests=0;
++    page.on('request',request=>{if(request.url().endsWith(`/api/auth/${mode}`))requests++;});
++    await page.goto(`/${mode}`,{waitUntil:'domcontentloaded'});
++    await expect(page.getByRole('button',{name:submitName,exact:true})).toBeEnabled();
++    await expect(page.getByLabel('Email',{exact:true})).toHaveValue('');
++    await expect(page.getByLabel('Password',{exact:true})).toHaveValue('');
++    await page.getByLabel('Email',{exact:true}).fill('invalid-email');
++    await page.getByLabel('Password',{exact:true}).fill('qa-password-123');
++    await page.getByRole('button',{name:submitName,exact:true}).click();
++    expect(await page.getByLabel('Email',{exact:true}).evaluate((input: HTMLInputElement)=>input.validity.typeMismatch)).toBe(true);
++    expect(requests).toBe(0);
++    if(mode==='register') {
++      await page.getByLabel('Email',{exact:true}).fill('qa@example.test');
++      await page.getByLabel('Password',{exact:true}).fill('short');
++      await page.getByRole('button',{name:submitName,exact:true}).click();
++      expect(await page.getByLabel('Password',{exact:true}).evaluate((input: HTMLInputElement)=>input.validity.tooShort)).toBe(true);
++      expect(requests).toBe(0);
++    }
++  });
++
++  test(`${mode} prevents duplicate requests and preserves credentials after a retryable failure`,async ({page},testInfo)=>{
++    let release!:()=>void;
++    const gate=new Promise<void>(resolve=>{release=resolve;});
++    const requests: any[]=[];
++    const errors: string[]=[];
++    page.on('pageerror',error=>errors.push(error.message));
++    await page.route(`**/api/auth/${mode}`,async route=>{
++      requests.push(route.request().postDataJSON());
++      await gate;
++      await route.fulfill({status:requests.length===1 ? 503 : 200,contentType:'application/json',body:requests.length===1 ? '{"detail":"Account service unavailable"}' : '{"ok":true}'});
++    });
++    await page.goto(`/${mode}`,{waitUntil:'domcontentloaded'});
++    await expect(page.getByRole('button',{name:submitName,exact:true})).toBeEnabled();
++    if(mode==='register') await page.getByLabel('Name',{exact:true}).fill('QA Strategist');
++    await page.getByLabel('Email',{exact:true}).fill('qa@example.test');
++    await page.getByLabel('Password',{exact:true}).fill('qa-password-123');
++    await page.getByRole('button',{name:submitName,exact:true}).click();
++    await expect.poll(()=>requests.length).toBe(1);
++    await expect(page.getByRole('button',{name:mode==='login' ? 'Logging in…' : 'Creating account…',exact:true})).toBeDisabled();
++    await page.locator('form').evaluate(form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
++    release();
++    await expect(page.getByRole('main').getByRole('alert')).toContainText('Account service unavailable');
++    expect(requests).toHaveLength(1);
++    await expect(page.getByLabel('Email',{exact:true})).toHaveValue('qa@example.test');
++    await expect(page.getByLabel('Password',{exact:true})).toHaveValue('qa-password-123');
++    await page.screenshot({path:testInfo.outputPath(`auth-${mode}-after.png`)});
++    await page.getByRole('button',{name:submitName,exact:true}).click();
++    await expect(page).toHaveURL(/\/projects$/);
++    expect(requests).toHaveLength(2);
++    expect(errors).toEqual([]);
++  });
++}
++
++// Regression: QA-008 — failed logout redirected to login despite an uncleared session.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++test('failed logout keeps the current page, reports failure, and permits retry',async ({page},testInfo)=>{
++  let attempts=0;
++  await page.route('**/api/auth/logout',route=>{
++    attempts++;
++    return route.fulfill({status:attempts===1 ? 503 : 200,contentType:'application/json',body:attempts===1 ? '{"detail":"Logout service unavailable"}' : '{"ok":true}'});
++  });
++  await page.goto('/settings',{waitUntil:'domcontentloaded'});
++  await expect(page.getByLabel('Organization',{exact:true})).toHaveValue('11');
++  await page.getByRole('button',{name:'Log out',exact:true}).click();
++  await expect(page.getByRole('main').getByRole('alert')).toContainText('Could not log out. Logout service unavailable');
++  await expect(page).toHaveURL(/\/settings$/);
++  await page.screenshot({path:testInfo.outputPath('logout-failure-after.png')});
++  await page.getByRole('button',{name:'Log out',exact:true}).click();
++  await expect(page).toHaveURL(/\/login$/);
++  expect(attempts).toBe(2);
++});
++
++// Regression: QA-009 — changing organization submitted the previous organization's branding.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++test('branding uses the selected organization and preserves separate unsaved drafts',async ({page},testInfo)=>{
++  let saved: any;
++  await page.route('**/api/organizations/22/branding',route=>{
++    saved=route.request().postDataJSON();
++    return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({...orgs[1],...saved})});
++  });
++  await page.goto('/settings',{waitUntil:'domcontentloaded'});
++  await expect(page.getByLabel('Organization',{exact:true})).toHaveValue('11');
++  await page.getByLabel('Welcome message',{exact:true}).fill('Harbour draft');
++  await page.getByLabel('Organization',{exact:true}).selectOption('22');
++  await expect(page.getByLabel('Primary color',{exact:true})).toHaveValue('#445566');
++  await expect(page.getByLabel('Secondary color',{exact:true})).toHaveValue('#aabbcc');
++  await expect(page.getByLabel('Welcome message',{exact:true})).toHaveValue('Welcome to Garden');
++  await page.getByLabel('Welcome message',{exact:true}).fill('Garden draft');
++  await page.getByLabel('Organization',{exact:true}).selectOption('11');
++  await expect(page.getByLabel('Welcome message',{exact:true})).toHaveValue('Harbour draft');
++  await page.getByLabel('Organization',{exact:true}).selectOption('22');
++  await expect(page.getByLabel('Welcome message',{exact:true})).toHaveValue('Garden draft');
++  await page.getByRole('button',{name:'Save branding',exact:true}).click();
++  await expect(page.getByText('Branding saved.',{exact:true})).toBeVisible();
++  expect(saved).toEqual({primary_color:'#445566',secondary_color:'#aabbcc',portal_welcome_message:'Garden draft'});
++  await page.screenshot({path:testInfo.outputPath('settings-branding-after.png')});
++});
++
++test('a late branding response updates only the submitted organization',async ({page})=>{
++  let release!:()=>void;
++  const gate=new Promise<void>(resolve=>{release=resolve;});
++  let requests=0;
++  await page.route('**/api/organizations/11/branding',async route=>{
++    requests++;
++    const saved=route.request().postDataJSON();
++    await gate;
++    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({...orgs[0],...saved})});
++  });
++  await page.goto('/settings',{waitUntil:'domcontentloaded'});
++  await expect(page.getByLabel('Organization',{exact:true})).toHaveValue('11');
++  await page.getByLabel('Welcome message',{exact:true}).fill('Saved Harbour');
++  await page.getByRole('button',{name:'Save branding',exact:true}).click();
++  await expect.poll(()=>requests).toBe(1);
++  await page.getByLabel('Organization',{exact:true}).selectOption('22');
++  await page.getByLabel('Welcome message',{exact:true}).fill('Unsaved Garden');
++  release();
++  await expect(page.getByRole('button',{name:'Save branding',exact:true})).toBeEnabled();
++  await expect(page.getByLabel('Welcome message',{exact:true})).toHaveValue('Unsaved Garden');
++  await expect(page.getByText('Branding saved.',{exact:true})).toBeHidden();
++  await page.getByLabel('Organization',{exact:true}).selectOption('11');
++  await expect(page.getByLabel('Welcome message',{exact:true})).toHaveValue('Saved Harbour');
++});
++
++test('failed branding saves keep edits and can retry',async ({page})=>{
++  let attempts=0;
++  await page.route('**/api/organizations/11/branding',route=>{
++    attempts++;
++    return route.fulfill({status:attempts===1 ? 403 : 200,contentType:'application/json',body:attempts===1 ? '{"detail":"Branding permission denied"}' : JSON.stringify({...orgs[0],...route.request().postDataJSON()})});
++  });
++  await page.goto('/settings',{waitUntil:'domcontentloaded'});
++  await expect(page.getByLabel('Organization',{exact:true})).toHaveValue('11');
++  await page.getByLabel('Welcome message',{exact:true}).fill('Preserved welcome');
++  await page.getByRole('button',{name:'Save branding',exact:true}).click();
++  await expect(page.getByRole('region',{name:'Client portal branding'}).getByRole('alert')).toContainText('Branding permission denied');
++  await expect(page.getByLabel('Welcome message',{exact:true})).toHaveValue('Preserved welcome');
++  await page.getByRole('button',{name:'Save branding',exact:true}).click();
++  await expect(page.getByText('Branding saved.',{exact:true})).toBeVisible();
++});
++
++// Regression: QA-010 — provider operations failed silently and reset unrelated branding drafts.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++test('provider save reports errors, preserves retry input, and retains branding selection',async ({page},testInfo)=>{
++  let attempts=0;
++  let saved: any;
++  const errors: string[]=[];
++  page.on('pageerror',error=>errors.push(error.message));
++  await page.route('**/api/provider-keys',route=>{
++    if(route.request().method()!=='POST') return route.fallback();
++    attempts++;
++    saved=route.request().postDataJSON();
++    return route.fulfill({status:attempts===1 ? 503 : 200,contentType:'application/json',body:attempts===1 ? '{"detail":"Provider save unavailable"}' : JSON.stringify({id:6,...saved})});
++  });
++  await page.goto('/settings',{waitUntil:'domcontentloaded'});
++  await expect(page.getByLabel('Organization',{exact:true})).toHaveValue('11');
++  await page.getByLabel('Organization',{exact:true}).selectOption('22');
++  await page.getByLabel('Welcome message',{exact:true}).fill('Garden pending draft');
++  await page.getByRole('button',{name:'+ Add Provider Key',exact:true}).click();
++  await expect(page.getByLabel('Use as default provider')).not.toBeChecked();
++  await page.getByLabel('API key',{exact:true}).fill('qa-placeholder-key');
++  await page.getByRole('button',{name:'Save Key',exact:true}).click();
++  await expect(page.getByRole('region',{name:'Provider keys'}).getByRole('alert')).toContainText('Provider save unavailable');
++  await expect(page.getByLabel('API key',{exact:true})).toHaveValue('qa-placeholder-key');
++  await page.screenshot({path:testInfo.outputPath('provider-failure-after.png')});
++  await page.getByRole('button',{name:'Save Key',exact:true}).click();
++  await expect(page.getByText('Provider key saved.',{exact:true})).toBeVisible();
++  await expect(page.getByLabel('Organization',{exact:true})).toHaveValue('22');
++  await expect(page.getByLabel('Welcome message',{exact:true})).toHaveValue('Garden pending draft');
++  await expect(page.getByRole('article',{name:'QA provider'})).toContainText('Default');
++  expect(saved.is_default).toBe(false);
++  expect(errors).toEqual([]);
++});
++
++test('provider removal reports errors and leaves the key available for retry',async ({page})=>{
++  let attempts=0;
++  await page.route('**/api/provider-keys/5',route=>{
++    attempts++;
++    return route.fulfill({status:attempts===1 ? 503 : 200,contentType:'application/json',body:attempts===1 ? '{"detail":"Provider removal unavailable"}' : '{"ok":true}'});
++  });
++  await page.goto('/settings',{waitUntil:'domcontentloaded'});
++  const key=page.getByRole('article',{name:'QA provider'});
++  await key.getByRole('button',{name:'Remove QA provider',exact:true}).click();
++  await expect(page.getByRole('region',{name:'Provider keys'}).getByRole('alert')).toContainText('Provider removal unavailable');
++  await expect(key).toBeVisible();
++  await key.getByRole('button',{name:'Remove QA provider',exact:true}).click();
++  await expect(key).toBeHidden();
++  await expect(page.getByText('Provider key removed.',{exact:true})).toBeVisible();
++});
++
++test('a provider-list failure does not hide organizations or falsely claim mock mode',async ({page})=>{
++  let failing=true;
++  await page.route('**/api/provider-keys',route=>failing ? route.fulfill({status:503,contentType:'application/json',body:'{"detail":"Provider list unavailable"}'}) : route.fallback());
++  await page.goto('/settings',{waitUntil:'domcontentloaded'});
++  await expect(page.getByLabel('Organization',{exact:true})).toHaveValue('11');
++  await expect(page.getByRole('region',{name:'Provider keys'}).getByRole('alert')).toContainText('Provider list unavailable');
++  await expect(page.getByText(/No provider keys configured/)).toBeHidden();
++  failing=false;
++  await page.getByRole('button',{name:'Retry loading provider keys',exact:true}).click();
++  await expect(page.getByRole('article',{name:'QA provider'})).toBeVisible();
++});
+diff --git a/apps/web/e2e/qa-core.regression-1.spec.ts b/apps/web/e2e/qa-core.regression-1.spec.ts
+new file mode 100644
+index 0000000..2aade74
+--- /dev/null
++++ b/apps/web/e2e/qa-core.regression-1.spec.ts
+@@ -0,0 +1,257 @@
++import { test, expect, Page } from '@playwright/test';
++
++const project = { id: 401, name: 'QA Hotel', project_type: 'hotel', market: 'Singapore', client_name: 'QA Client', operator_name: '', stage: 'strategy', status: 'active' };
++const summary = { ...project, progress_pct: 0, completed_steps: 0, total_steps: 16, active_step: 'Project Intake', output_count: 0, message_count: 0, last_activity: null, org_id: null };
++const stats = { total_projects: 1, total_outputs: 0, total_messages: 0, total_critiques: 0, projects_by_type: {hotel: 1}, projects: [summary] };
++
++async function mockApp(page: Page) {
++  await page.route('**/api/**', async route => {
++    const path = new URL(route.request().url()).pathname.replace(/^\/api/, '');
++    let body: unknown = [];
++    if (path === '/projects') body = [project];
++    else if (path === '/projects/dashboard/stats') body = stats;
++    else if (path === '/projects/401') body = project;
++    else if (path === '/projects/401/brief') body = {content_markdown: '', content_json: '{}'};
++    else if (path === '/projects/401/brief-fields') body = {project_type: 'hotel', fields: [{section: 'Project', fields: [{key:'project_name',label:'Project name',type:'text',placeholder:''}]}]};
++    else if (path === '/projects/401/workflow') body = [{id:1,step_key:'intake',label:'Project Intake',status:'active',order_index:0}];
++    else if (path === '/projects/401/chat/threads') body = [{id:1,project_id:401,workflow_step:'intake',title:'New Chat',is_archived:false,message_count:0}];
++    else if (path === '/hermes/status') body = {enabled:false};
++    else if (path === '/projects/401/next-step') body = {step_key:'intake',label:'Project Intake',suggestion:'Discuss the brief'};
++    if (path.endsWith('/outputs/events')) {
++      await route.fulfill({status:200,contentType:'text/event-stream',body:': connected\n\n'});
++      return;
++    }
++    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
++  });
++}
++
++test.beforeEach(async ({page}) => { await mockApp(page); });
++
++// Regression: QA-004 — empty filters hid the controls needed to recover.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++test('empty category keeps filters available and allows returning to all projects', async ({page}) => {
++  await page.goto('/projects',{waitUntil:'domcontentloaded'});
++  await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
++  await page.getByRole('combobox',{name:'Filter projects by type'}).selectOption('retail');
++  await expect(page.getByText('No projects match this filter.')).toBeVisible();
++  await page.getByRole('combobox',{name:'Filter projects by type'}).selectOption('all');
++  await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
++});
++
++// Regression: QA-003 — failed optional statistics hid a successful project list.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++test('project cards remain usable when statistics fail', async ({page}, testInfo) => {
++  await page.route('**/api/projects/dashboard/stats',route => route.fulfill({status:503,contentType:'application/json',body:'{"detail":"Statistics unavailable"}'}));
++  await page.goto('/projects',{waitUntil:'domcontentloaded'});
++  await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
++  await expect(page.getByText('No projects match this filter.')).toBeHidden();
++  await expect(page.getByRole('combobox',{name:'Sort projects'})).toBeVisible();
++  await page.screenshot({path:testInfo.outputPath('dashboard-stats-failure-after.png')});
++  await page.getByRole('combobox',{name:'Filter projects by type'}).selectOption('retail');
++  await page.getByRole('combobox',{name:'Filter projects by type'}).selectOption('all');
++  await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
++});
++
++// Regression: QA-005 — project submission failures were unhandled and lost retry guidance.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++for (const failure of [
++  {status:429, body:{detail:'Rate limit exceeded',retry_after:30}, expected:'Please try again in 30 seconds.'},
++  {status:422, body:{detail:[{loc:['body','name'],msg:'String should have at least 1 character'}]}, expected:'name: String should have at least 1 character'},
++  {status:503, body:'<html>proxy error</html>', expected:'Request failed (503). Please try again.'},
++]) {
++  test(`project creation reports ${failure.status} and preserves a retryable form`, async ({page}, testInfo) => {
++    const errors: string[] = [];
++    page.on('pageerror',err=>errors.push(err.message));
++    let attempts = 0;
++    await page.route('**/api/projects',async route=> {
++      if (route.request().method() !== 'POST') return route.fallback();
++      attempts++;
++      await route.fulfill(attempts === 1
++        ? {status:failure.status,contentType:typeof failure.body === 'string' ? 'text/html' : 'application/json',body:typeof failure.body === 'string' ? failure.body : JSON.stringify(failure.body)}
++        : {status:200,contentType:'application/json',body:JSON.stringify(project)});
++    });
++    await page.goto('/projects',{waitUntil:'domcontentloaded'});
++    await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
++    await page.getByRole('button',{name:'+ New Project',exact:true}).click();
++    await page.getByLabel('Name',{exact:true}).fill('Retry Hotel');
++    await page.getByRole('button',{name:'Create',exact:true}).click();
++    await expect(page.getByRole('main').getByRole('alert')).toContainText(failure.expected);
++    await expect(page.getByLabel('Name',{exact:true})).toHaveValue('Retry Hotel');
++    await expect(page.getByRole('button',{name:'Create',exact:true})).toBeEnabled();
++    if (failure.status === 429) await page.screenshot({path:testInfo.outputPath('create-failure-after.png')});
++    await page.getByRole('button',{name:'Create',exact:true}).click();
++    await expect(page).toHaveURL(/\/projects\/401$/);
++    expect(attempts).toBe(2);
++    expect(errors).toEqual([]);
++  });
++}
++
++test('project creation blocks duplicate submissions while a request is pending', async ({page}) => {
++  let release!: () => void;
++  const pending = new Promise<void>(resolve=>{release=resolve;});
++  let submissions=0;
++  await page.route('**/api/projects',async route=>{
++    if (route.request().method() !== 'POST') return route.fallback();
++    submissions++;
++    await pending;
++    await route.fulfill({status:503,contentType:'application/json',body:'{"detail":"Temporarily unavailable"}'});
++  });
++  await page.goto('/projects',{waitUntil:'domcontentloaded'});
++  await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
++  await page.getByRole('button',{name:'+ New Project',exact:true}).click();
++  await page.getByRole('button',{name:'Create',exact:true}).click();
++  await expect.poll(()=>submissions).toBe(1);
++  await expect(page.getByRole('button',{name:'Creating…',exact:true})).toBeDisabled();
++  await page.locator('form').evaluate(form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
++  release();
++  await expect(page.getByRole('main').getByRole('alert')).toContainText('Temporarily unavailable');
++  expect(submissions).toBe(1);
++});
++
++test('a failed project list shows recovery instead of claiming the account is empty',async ({page})=>{
++  await page.route('**/api/projects',route=>route.fulfill({status:503,contentType:'application/json',body:'{"detail":"Projects unavailable"}'}));
++  await page.goto('/projects',{waitUntil:'domcontentloaded'});
++  await expect(page.getByRole('main').getByRole('alert')).toContainText('Projects unavailable');
++  await expect(page.getByText(/No projects yet/)).toBeHidden();
++  await page.unroute('**/api/projects');
++  await page.getByRole('button',{name:'Retry',exact:true}).click();
++  await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
++});
++
++// Regression: QA-001 — edits made during a brief save were incorrectly marked saved.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++for (const mode of ['structured','markdown']) {
++  test(`${mode} brief preserves edits made during a pending save`,async ({page}, testInfo)=>{
++    let release!: () => void;
++    const pending = new Promise<void>(resolve=>{release=resolve;});
++    const submissions: any[]=[];
++    await page.route('**/api/projects/401/brief',async route=>{
++      if (route.request().method() !== 'PUT') return route.fallback();
++      const submitted=route.request().postDataJSON();
++      submissions.push(submitted);
++      await pending;
++      await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({content_markdown:submitted.content_markdown || '# First edit'})});
++    });
++    await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
++    await page.getByRole('button',{name:/Project Brief/}).click();
++    if(mode === 'markdown') await page.getByRole('button',{name:'MD',exact:true}).click();
++    const input=page.getByPlaceholder(mode === 'structured' ? 'Project name' : '# Project Brief...',{exact:true});
++    await input.fill('First edit');
++    await page.getByRole('button',{name:'Save *',exact:true}).click();
++    await expect.poll(()=>submissions.length).toBe(1);
++    await expect(page.getByRole('button',{name:'Saving…',exact:true})).toBeDisabled();
++    await input.fill('Second edit while saving');
++    release();
++    await expect(page.getByRole('button',{name:'Save *',exact:true})).toBeEnabled();
++    await expect(page.getByText('unsaved',{exact:true})).toBeVisible();
++    await expect(input).toHaveValue('Second edit while saving');
++    await page.screenshot({path:testInfo.outputPath('brief-save-race-after.png')});
++    const submittedText=mode === 'structured' ? submissions[0].content_json.fields.project_name : submissions[0].content_markdown;
++    expect(submittedText).toBe('First edit');
++    await page.getByRole('button',{name:'Save *',exact:true}).click();
++    await expect(page.getByRole('button',{name:'Saved',exact:true})).toBeDisabled();
++    await expect(page.getByText('unsaved',{exact:true})).toBeHidden();
++    expect(submissions).toHaveLength(2);
++    expect(mode === 'structured' ? submissions[1].content_json.fields.project_name : submissions[1].content_markdown).toBe('Second edit while saving');
++  });
++}
++
++test('failed brief saves retain editable text and allow retry',async ({page})=>{
++  const errors: string[]=[];
++  page.on('pageerror',err=>errors.push(err.message));
++  let attempts=0;
++  await page.route('**/api/projects/401/brief',async route=>{
++    if (route.request().method() !== 'PUT') return route.fallback();
++    attempts++;
++    await route.fulfill({status:attempts === 1 ? 503 : 200,contentType:'application/json',body:attempts === 1 ? '{"detail":"Brief service unavailable"}' : '{"content_markdown":"# Preserved edit"}'});
++  });
++  await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
++  await page.getByRole('button',{name:/Project Brief/}).click();
++  await page.getByPlaceholder('Project name',{exact:true}).fill('Preserved edit');
++  await page.getByRole('button',{name:'Save *',exact:true}).click();
++  await expect(page.getByRole('main').getByRole('alert')).toContainText('Brief service unavailable');
++  await expect(page.getByPlaceholder('Project name',{exact:true})).toHaveValue('Preserved edit');
++  await page.getByRole('button',{name:'Save *',exact:true}).click();
++  await expect(page.getByRole('button',{name:'Saved',exact:true})).toBeDisabled();
++  expect(errors).toEqual([]);
++});
++
++test('AI brief refresh preserves manually cleared and edited fields',async ({page})=>{
++  let refresh=false;
++  await page.route('**/api/projects/401/brief',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({content_markdown:'# Original',content_json:{fields:{project_name:refresh ? 'AI update' : 'Original'}}})}));
++  await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
++  await page.getByRole('button',{name:/Project Brief/}).click();
++  await page.getByPlaceholder('Project name',{exact:true}).fill('');
++  refresh=true;
++  const response=page.waitForResponse('**/api/projects/401/brief');
++  await page.evaluate(()=>window.dispatchEvent(new Event('brief_updated')));
++  await response;
++  await expect(page.getByText('auto-filled from chat',{exact:true})).toBeVisible();
++  await expect(page.getByPlaceholder('Project name',{exact:true})).toHaveValue('');
++  await expect(page.getByText('unsaved',{exact:true})).toBeVisible();
++});
++
++// Regression: QA-002 — missing projects displayed Loading forever, without recovery.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++for (const status of [404,503]) {
++  test(`workspace displays a useful ${status} failure and can retry`,async ({page})=>{
++    let recovered=false;
++    await page.route('**/api/projects/401',route=>recovered ? route.fallback() : route.fulfill({status,contentType:'application/json',body:JSON.stringify({detail:status === 404 ? 'Project not found' : 'Project service unavailable'})}));
++    await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
++    await expect(page.getByRole('heading',{name:'Unable to open project'})).toBeVisible();
++    await expect(page.getByRole('main').getByRole('alert')).toContainText(status === 404 ? 'Project not found' : 'Project service unavailable');
++    await expect(page.getByRole('link',{name:'Back to projects'})).toHaveAttribute('href','/projects');
++    recovered=true;
++    await page.getByRole('button',{name:'Retry',exact:true}).click();
++    await expect(page.getByRole('heading',{name:'QA Hotel'})).toBeVisible();
++    await expect(page.getByRole('heading',{name:'Unable to open project'})).toBeHidden();
++  });
++}
++
++test('invalid workspace IDs explain the bad link without sending invalid API requests',async ({page})=>{
++  let invalidRequests=0;
++  page.on('request',request=>{if(request.url().includes('/api/projects/not-a-project')) invalidRequests++;});
++  await page.goto('/projects/not-a-project',{waitUntil:'domcontentloaded'});
++  await expect(page.getByRole('main').getByRole('alert')).toContainText('This project link is invalid.');
++  expect(invalidRequests).toBe(0);
++});
++
++test('an expired workspace session returns to login',async ({page})=>{
++  await page.route('**/api/projects/401',route=>route.fulfill({status:401,contentType:'application/json',body:'{"detail":"Not authenticated"}'}));
++  await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
++  await expect(page).toHaveURL(/\/login$/);
++  await expect(page.getByRole('heading',{name:'Log in',exact:true})).toBeVisible();
++});
++
++test('slow optional statistics do not delay usable project cards',async ({page})=>{
++  let release!: () => void;
++  const pending=new Promise<void>(resolve=>{release=resolve;});
++  await page.route('**/api/projects/dashboard/stats',async route=>{
++    await pending;
++    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(stats)});
++  });
++  await page.goto('/projects',{waitUntil:'domcontentloaded'});
++  await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
++  await expect(page.getByRole('status')).toBeHidden();
++  release();
++  await expect(page.getByRole('link',{name:/QA Hotel/})).toContainText('0/16');
++});
++
++// Regression: QA-006 — opening Brainstorm also loaded and created hidden workflow chats.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++test('workflow chat initializes on first visit and switching tabs preserves brainstorm drafts',async ({page}, testInfo)=>{
++  const threadRequests: string[]=[];
++  page.on('request',request=>{if(new URL(request.url()).pathname.endsWith('/chat/threads')) threadRequests.push(request.url());});
++  const brainstormLoaded=page.waitForResponse(response=>new URL(response.url()).pathname === '/api/projects/401/chat/messages');
++  await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
++  await brainstormLoaded;
++  await expect(page.getByRole('button',{name:/Project Brief/})).toBeVisible();
++  expect(threadRequests).toHaveLength(0);
++  await page.getByPlaceholder('Brainstorm anything...').fill('Keep this brainstorm draft');
++  await page.getByRole('button',{name:'Chat',exact:true}).click();
++  await expect(page.getByRole('button',{name:'1 chat',exact:true})).toBeVisible();
++  expect(threadRequests.length).toBeGreaterThan(0);
++  await page.locator('section').getByRole('button',{name:'Brainstorm',exact:true}).click();
++  await expect(page.getByPlaceholder('Brainstorm anything...')).toHaveValue('Keep this brainstorm draft');
++  await page.screenshot({path:testInfo.outputPath('hidden-chat-after.png')});
++});
+diff --git a/apps/web/e2e/qa-output.regression-1.spec.ts b/apps/web/e2e/qa-output.regression-1.spec.ts
+new file mode 100644
+index 0000000..00ecb1d
+--- /dev/null
++++ b/apps/web/e2e/qa-output.regression-1.spec.ts
+@@ -0,0 +1,243 @@
++import { test, expect, Page } from '@playwright/test';
++
++async function mockOutputs(page: Page, status='draft') {
++  const project={id:401,name:'QA Hotel',project_type:'hotel',market:'Singapore',client_name:'QA',stage:'strategy',status:'active'};
++  const outputs=[
++    {id:501,project_id:401,title:'Original output',output_type:'positioning',content_markdown:'Original output content',status,version:1,agent_id:'brand_strategist',model_id:'mock'},
++    {id:502,project_id:401,title:'Second output',output_type:'positioning',content_markdown:'Second output content',status,version:1,agent_id:'brand_strategist',model_id:'mock'},
++  ];
++  await page.route('**/api/**',async route=>{
++    const path=new URL(route.request().url()).pathname.replace(/^\/api/,'');
++    let body: unknown=[];
++    if(path==='/projects/401')body=project;
++    if(path==='/projects/401/outputs')body=outputs;
++    if(path==='/projects/401/workflow')body=[{id:1,step_key:'intake',label:'Project Intake',status:'active',order_index:0}];
++    if(path==='/projects/401/brief')body={content_markdown:'',content_json:'{}'};
++    if(path==='/projects/401/brief-fields')body={fields:[],project_type:'hotel'};
++    if(path==='/projects/401/outputs/events')return route.fulfill({status:200,contentType:'text/event-stream',body:': connected\n\n'});
++    if(/^\/outputs\/\d+$/.test(path)&&route.request().method()==='PUT') {
++      const output=outputs.find(item=>item.id===Number(path.split('/').pop()));
++      if(output) {Object.assign(output,route.request().postDataJSON(),{version:output.version+1});body=output;}
++    }
++    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
++  });
++  return outputs;
++}
++
++function outputPanel(page: Page) {return page.getByRole('complementary').filter({has:page.getByRole('heading',{name:'Outputs',exact:true})});}
++async function openOutputs(page: Page) {
++  await page.setViewportSize({width:1440,height:900});
++  await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
++  await expect(outputPanel(page).getByText('Original output',{exact:true})).toBeVisible();
++}
++function outputCard(page: Page,title='Original output') {return outputPanel(page).getByText(title,{exact:true}).locator('..');}
++
++// Regression: QA-011 — completing a save closed the editor and discarded newer output edits.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++test('output saves retain newer text and titles and block duplicate pending saves',async ({page},testInfo)=>{
++  const outputs=await mockOutputs(page);
++  let release!:()=>void;
++  const gate=new Promise<void>(resolve=>{release=resolve;});
++  const submissions: any[]=[];
++  await page.route('**/api/outputs/501',async route=>{
++    submissions.push(route.request().postDataJSON());
++    await gate;
++    Object.assign(outputs[0],submissions[submissions.length-1]);
++    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(outputs[0])});
++  });
++  await openOutputs(page);
++  const panel=outputPanel(page);
++  await outputCard(page).getByRole('button',{name:'Edit',exact:true}).click();
++  await panel.getByLabel('Output title',{exact:true}).fill('First title');
++  await panel.getByLabel('Output content',{exact:true}).fill('First content');
++  await panel.getByRole('button',{name:'Save',exact:true}).click();
++  await expect.poll(()=>submissions.length).toBe(1);
++  await expect(panel.getByRole('button',{name:'Saving…',exact:true})).toBeDisabled();
++  await panel.getByLabel('Output title',{exact:true}).fill('Newer title');
++  await panel.getByLabel('Output content',{exact:true}).fill('Newer content while saving');
++  release();
++  await expect(panel.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
++  await expect(panel.getByLabel('Output title',{exact:true})).toHaveValue('Newer title');
++  await expect(panel.getByLabel('Output content',{exact:true})).toHaveValue('Newer content while saving');
++  await expect(panel.getByRole('status')).toContainText('Your newer changes still need saving');
++  expect(submissions[0].content_markdown).toBe('First content');
++  await page.screenshot({path:testInfo.outputPath('output-save-race-after.png')});
++  await panel.getByRole('button',{name:'Save',exact:true}).click();
++  await expect(panel.getByLabel('Output content',{exact:true})).toBeHidden();
++  await expect(panel.getByText('Newer title',{exact:true})).toBeVisible();
++  expect(submissions).toHaveLength(2);
++  expect(submissions[1].content_markdown).toBe('Newer content while saving');
++});
++
++test('switching output editors preserves separate drafts',async ({page})=>{
++  await mockOutputs(page);
++  await openOutputs(page);
++  const panel=outputPanel(page);
++  await outputCard(page).getByRole('button',{name:'Edit',exact:true}).click();
++  await panel.getByLabel('Output content',{exact:true}).fill('First output unsaved draft');
++  await outputCard(page,'Second output').getByRole('button',{name:'Edit',exact:true}).click();
++  await panel.getByLabel('Output content',{exact:true}).fill('Second output unsaved draft');
++  await outputCard(page).getByRole('button',{name:'Edit',exact:true}).click();
++  await expect(panel.getByLabel('Output content',{exact:true})).toHaveValue('First output unsaved draft');
++  await outputCard(page,'Second output').getByRole('button',{name:'Edit',exact:true}).click();
++  await expect(panel.getByLabel('Output content',{exact:true})).toHaveValue('Second output unsaved draft');
++});
++
++test('failed output saves show an error and retain a retryable draft',async ({page})=>{
++  await mockOutputs(page);
++  let attempts=0;
++  const errors: string[]=[];
++  page.on('pageerror',error=>errors.push(error.message));
++  await page.route('**/api/outputs/501',route=>{
++    attempts++;
++    if(attempts>1)return route.fallback();
++    return route.fulfill({status:503,contentType:'application/json',body:'{"detail":"Output save unavailable"}'});
++  });
++  await openOutputs(page);
++  const panel=outputPanel(page);
++  await outputCard(page).getByRole('button',{name:'Edit',exact:true}).click();
++  await panel.getByLabel('Output content',{exact:true}).fill('Keep this draft');
++  await panel.getByRole('button',{name:'Save',exact:true}).click();
++  await expect(panel.getByRole('alert')).toContainText('Output save unavailable');
++  await expect(panel.getByLabel('Output content',{exact:true})).toHaveValue('Keep this draft');
++  await panel.getByRole('button',{name:'Save',exact:true}).click();
++  await expect(panel.getByLabel('Output content',{exact:true})).toBeHidden();
++  expect(errors).toEqual([]);
++});
++
++for(const action of [
++  {label:'Critique',path:'critique'},
++  {label:'History',path:'versions'},
++  {label:'Approvals',path:'approvals'},
++  {label:'Submit',path:'submit'},
++]) {
++  test(`failed ${action.label.toLowerCase()} requests remain visible and retryable`,async ({page})=>{
++    await mockOutputs(page);
++    const errors: string[]=[];
++    page.on('pageerror',error=>errors.push(error.message));
++    await page.route(`**/api/outputs/501/${action.path}`,route=>route.fulfill({status:503,contentType:'application/json',body:'{"detail":"Output action unavailable"}'}));
++    await openOutputs(page);
++    await outputCard(page).getByRole('button',{name:action.label,exact:true}).click();
++    await expect(outputPanel(page).getByRole('alert')).toContainText('Output action unavailable');
++    await expect(outputCard(page).getByRole('button',{name:action.label,exact:true})).toBeEnabled();
++    expect(errors).toEqual([]);
++  });
++}
++
++for(const label of ['Approve','Reject']) {
++  test(`failed ${label.toLowerCase()} requests explain the failure without changing the output`,async ({page})=>{
++    await mockOutputs(page,'reviewed');
++    await page.route(`**/api/outputs/501/${label.toLowerCase()}`,route=>route.fulfill({status:403,contentType:'application/json',body:'{"detail":"Review permission denied"}'}));
++    await openOutputs(page);
++    await outputCard(page).getByRole('button',{name:label,exact:true}).click();
++    await expect(outputPanel(page).getByRole('alert')).toContainText('Review permission denied');
++    await expect(outputCard(page).getByRole('combobox',{name:'Status for Original output'})).toHaveValue('reviewed');
++  });
++}
++
++test('late AI responses preserve text typed while the request was pending',async ({page})=>{
++  await mockOutputs(page);
++  let release!:()=>void;
++  const gate=new Promise<void>(resolve=>{release=resolve;});
++  let requests=0;
++  await page.route('**/api/outputs/ask-ai',async route=>{
++    requests++;
++    await gate;
++    await route.fulfill({status:200,contentType:'application/json',body:'{"response":"AI replacement"}'});
++  });
++  await openOutputs(page);
++  const panel=outputPanel(page);
++  await outputCard(page).getByRole('button',{name:'Edit',exact:true}).click();
++  await panel.getByRole('button',{name:'Ask AI',exact:true}).click();
++  await expect.poll(()=>requests).toBe(1);
++  await panel.getByLabel('Output content',{exact:true}).fill('Manually revised while waiting');
++  release();
++  await expect(panel.getByRole('alert')).toContainText('Your edits were kept');
++  await expect(panel.getByLabel('Output content',{exact:true})).toHaveValue('Manually revised while waiting');
++});
++
++for(const format of [
++  {label:'MD',path:'markdown',filename:'brandstack_export.md',message:'Export service unavailable'},
++  {label:'DOCX',path:'docx',filename:'brandstack_export.docx',message:'Export failed'},
++]) {
++  test(`${format.label} export failures surface and a retry downloads the file`,async ({page})=>{
++    await mockOutputs(page);
++    let attempts=0;
++    await page.route(`**/api/projects/401/exports/${format.path}?*`,route=>{
++      attempts++;
++      return route.fulfill(attempts===1 ? {status:503,contentType:'application/json',body:'{"detail":"Export service unavailable"}'} : {status:200,contentType:format.path==='docx' ? 'application/octet-stream' : 'text/markdown',body:'QA export payload'});
++    });
++    await openOutputs(page);
++    const panel=outputPanel(page);
++    await panel.getByRole('button',{name:'Export',exact:true}).click();
++    await panel.getByRole('button',{name:format.label,exact:true}).click();
++    await expect(panel.getByRole('alert')).toContainText(format.message);
++    const download=page.waitForEvent('download');
++    await panel.getByRole('button',{name:format.label,exact:true}).click();
++    expect((await download).suggestedFilename()).toBe(format.filename);
++  });
++}
++
++// Regression: QA-012 — an AI edit replaced the first matching text instead of the selected occurrence.
++// Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
++test('AI edits replace exactly the selected repeated phrase',async ({page},testInfo)=>{
++  await mockOutputs(page);
++  let selected='';
++  await page.route('**/api/outputs/ask-ai',route=>{
++    selected=route.request().postDataJSON().selected_text;
++    return route.fulfill({status:200,contentType:'application/json',body:'{"response":"Garden"}'});
++  });
++  await openOutputs(page);
++  const panel=outputPanel(page);
++  await outputCard(page).getByRole('button',{name:'Edit',exact:true}).click();
++  const input=panel.getByLabel('Output content',{exact:true});
++  await input.fill('Hotel story. Hotel promise.');
++  await input.evaluate((textarea: HTMLTextAreaElement)=>{const start=textarea.value.lastIndexOf('Hotel');textarea.focus();textarea.setSelectionRange(start,start+5);});
++  await panel.getByRole('button',{name:'Ask AI',exact:true}).click();
++  await expect(input).toHaveValue('Hotel story. Garden promise.');
++  expect(selected).toBe('Hotel');
++  await page.screenshot({path:testInfo.outputPath('output-ai-selection-after.png')});
++});
++
++test('editing the title during an AI response preserves the title and applies the text result',async ({page})=>{
++  await mockOutputs(page);
++  let release!:()=>void;
++  const gate=new Promise<void>(resolve=>{release=resolve;});
++  let requests=0;
++  await page.route('**/api/outputs/ask-ai',async route=>{
++    requests++;
++    await gate;
++    await route.fulfill({status:200,contentType:'application/json',body:'{"response":"New AI content"}'});
++  });
++  await openOutputs(page);
++  const panel=outputPanel(page);
++  await outputCard(page).getByRole('button',{name:'Edit',exact:true}).click();
++  await panel.getByRole('button',{name:'Ask AI',exact:true}).click();
++  await expect.poll(()=>requests).toBe(1);
++  await panel.getByLabel('Output title',{exact:true}).fill('New manual title');
++  release();
++  await expect(panel.getByLabel('Output content',{exact:true})).toHaveValue('New AI content');
++  await expect(panel.getByLabel('Output title',{exact:true})).toHaveValue('New manual title');
++});
++
++test('a response from a cancelled edit cannot change a newly opened editor',async ({page})=>{
++  await mockOutputs(page);
++  let release!:()=>void;
++  const gate=new Promise<void>(resolve=>{release=resolve;});
++  let requests=0;
++  await page.route('**/api/outputs/ask-ai',async route=>{
++    requests++;
++    await gate;
++    await route.fulfill({status:200,contentType:'application/json',body:'{"response":"Stale AI result"}'});
++  });
++  await openOutputs(page);
++  const panel=outputPanel(page);
++  await outputCard(page).getByRole('button',{name:'Edit',exact:true}).click();
++  await panel.getByRole('button',{name:'Ask AI',exact:true}).click();
++  await expect.poll(()=>requests).toBe(1);
++  await panel.getByRole('button',{name:'Cancel',exact:true}).click();
++  await outputCard(page).getByRole('button',{name:'Edit',exact:true}).click();
++  release();
++  await expect(panel.getByRole('alert')).toContainText('Your edits were kept');
++  await expect(panel.getByLabel('Output content',{exact:true})).toHaveValue('Original output content');
++});
+diff --git a/apps/web/lib/api.ts b/apps/web/lib/api.ts
+index d8fce51..dc4884f 100644
+--- a/apps/web/lib/api.ts
++++ b/apps/web/lib/api.ts
+@@ -6,10 +6,43 @@ export function getToken() {
+ export function setToken(_token: string) {}
+ export function clearToken() {}
+ 
++export class ApiError extends Error {
++  constructor(message: string, public status: number, public retryAfter?: number) {
++    super(message);
++    this.name = "ApiError";
++  }
++}
++
++export async function responseError(res: Response): Promise<ApiError> {
++  let message = `Request failed (${res.status}). Please try again.`;
++  let retryAfter = Number(res.headers.get("Retry-After")) || undefined;
++  try {
++    const body = await res.json();
++    if (typeof body.detail === "string" && body.detail.trim()) message = body.detail;
++    else if (Array.isArray(body.detail)) {
++      const details = body.detail.flatMap((item: { loc?: (string | number)[]; msg?: string }) => {
++        if (typeof item?.msg !== "string") return [];
++        const field = Array.isArray(item.loc) ? item.loc.filter(part => part !== "body").join(".") : "";
++        return [field ? `${field}: ${item.msg}` : item.msg];
++      });
++      if (details.length) message = details.join("; ");
++    }
++    if (!retryAfter && typeof body.retry_after === "number") retryAfter = body.retry_after;
++  } catch {
++    // Proxies can return HTML or empty bodies. Keep a readable status message.
++  }
++  if (res.status === 429 && retryAfter && retryAfter > 0) {
++    message += ` Please try again in ${Math.ceil(retryAfter)} seconds.`;
++  }
++  return new ApiError(message, res.status, retryAfter);
++}
++
+ export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+-  const headers: Record<string, string> = { "Content-Type": "application/json", ...((options.headers as Record<string, string>) || {}) };
++  const headers = new Headers(options.headers);
++  if (!headers.has("Content-Type") && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
+   const res = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: "include" });
+-  if (!res.ok) throw new Error(await res.text());
++  if (!res.ok) throw await responseError(res);
++  if (res.status === 204) return undefined as T;
+   const ct = res.headers.get("content-type") || "";
+   if (ct.includes("application/json")) return res.json();
+   return res.text() as T;
+@@ -100,7 +133,7 @@ export async function uploadSourceMaterial(projectId: number, file: File, title?
+     body: formData,
+     credentials: "include",
+   });
+-  if (!res.ok) throw new Error(await res.text());
++  if (!res.ok) throw await responseError(res);
+   return res.json();
+ }
+ 

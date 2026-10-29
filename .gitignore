@@ -19,3 +19,5 @@ data
 test-results/
 playwright-report/
 cookies.txt
+.pstack/
+.playwright-mcp/
