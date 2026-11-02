@@ -3,6 +3,8 @@ import { api, OutputDocument, OutputVersion, ApprovalRecordOut, askAIOnText } fr
 import { useState, useEffect, useRef } from "react";
 import { Sparkles } from "lucide-react";
 import { ClientFeedbackPanel } from "./ClientFeedbackPanel";
+import { DecisionLogPanel } from "./DecisionLogPanel";
+import { ExportHistoryList } from "./ExportHistoryList";
 
 const statusClasses: Record<string, string> = {
   approved: "bg-ink text-paper",
@@ -26,6 +28,8 @@ const categoryTabs = [
 
 export function OutputLibrary({ projectId, outputs, reload }: { projectId: number; outputs: OutputDocument[]; reload: () => void | Promise<void> }) {
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showDecisions, setShowDecisions] = useState(false);
+  const [exportRevision, setExportRevision] = useState(0);
   const [feedbackRevision, setFeedbackRevision] = useState(0);
   const [feedbackCount, setFeedbackCount] = useState<number | null>(null);
   const [critique, setCritique] = useState("");
@@ -205,6 +209,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
       const filenames: Record<string, string> = { docx: "brandstack_export.docx", idml: "brandstack_deck.idml", pptx: "brandstack_deck.pptx" };
       a.href = url; a.download = filenames[kind]; a.click();
       URL.revokeObjectURL(url);
+      setExportRevision(v => v + 1);
       return;
     }
     const content = await api<string | object>(`/projects/${projectId}/exports/${kind}${qs}`, { method: "POST" });
@@ -215,6 +220,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url; a.download = filenames[kind]; a.click();
+    setExportRevision(v => v + 1);
   }
 
   const filtered = activeTab === "all"
@@ -225,17 +231,21 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
     <aside className="flex min-h-0 flex-1 flex-col border-l border-line bg-white p-4">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-semibold">{showFeedback ? "Client feedback" : "Outputs"}</h3>
-        <button className="text-xs text-muted hover:text-ink" onClick={() => { setShowFeedback(false); setShowExports(!showExports); }}>Export</button>
+        <button className="text-xs text-muted hover:text-ink" onClick={() => { setShowFeedback(false); setShowDecisions(false); setShowExports(!showExports); }}>Export</button>
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-1 rounded-md bg-paper p-1" aria-label="Project library views">
-        <button className={`min-h-11 rounded-md px-2 text-xs font-medium ${!showFeedback ? "bg-white text-ink shadow-sm" : "text-muted"}`} aria-pressed={!showFeedback} onClick={() => setShowFeedback(false)}>Saved outputs</button>
-        <button className={`min-h-11 rounded-md px-2 text-xs font-medium ${showFeedback ? "bg-white text-ink shadow-sm" : "text-muted"}`} aria-pressed={showFeedback} onClick={() => setShowFeedback(true)}>Client feedback{feedbackCount !== null && feedbackCount > 0 && <span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-ink px-1.5 py-0.5 text-paper">{feedbackCount}</span>}</button>
+      <div className="mb-4 grid grid-cols-3 gap-1 rounded-md bg-paper p-1" aria-label="Project library views">
+        <button className={`min-h-11 rounded-md px-2 text-xs font-medium ${!showFeedback && !showDecisions ? "bg-white text-ink shadow-sm" : "text-muted"}`} aria-pressed={!showFeedback && !showDecisions} onClick={() => { setShowFeedback(false); setShowDecisions(false); }}>Saved outputs</button>
+        <button className={`min-h-11 rounded-md px-2 text-xs font-medium ${showFeedback ? "bg-white text-ink shadow-sm" : "text-muted"}`} aria-pressed={showFeedback} onClick={() => { setShowFeedback(true); setShowDecisions(false); }}>Client feedback{feedbackCount !== null && feedbackCount > 0 && <span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-ink px-1.5 py-0.5 text-paper">{feedbackCount}</span>}</button>
+        <button className={`min-h-11 rounded-md px-2 text-xs font-medium ${showDecisions ? "bg-white text-ink shadow-sm" : "text-muted"}`} aria-pressed={showDecisions} onClick={() => { setShowFeedback(false); setShowDecisions(true); }}>Decisions</button>
+      </div>
+      <div className={showDecisions ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+        <DecisionLogPanel key={projectId} projectId={projectId} outputs={outputs} />
       </div>
       <div className={showFeedback ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
         <ClientFeedbackPanel key={projectId} projectId={projectId} revision={feedbackRevision} outputs={outputs} onCountChange={setFeedbackCount} onOpenOutput={output => { setShowFeedback(false); setActiveTab("all"); startEdit(output); }} />
       </div>
-      {!showFeedback && <>
+      {!showFeedback && !showDecisions && <>
       {error && <p role="alert" className="mb-2 rounded-md bg-red-50 p-2 text-xs text-red-700">{error}</p>}
       {editNotice && <p role="status" className="mb-2 text-xs text-amber-700">{editNotice}</p>}
       {collabNotice && (
@@ -269,6 +279,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
             <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:idml"]} onClick={() => void runAction("export:idml", () => exportFile("idml"))}>IDML</button>
             <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:pptx"]} onClick={() => void runAction("export:pptx", () => exportFile("pptx"))}>PPTX</button>
           </div>
+          <ExportHistoryList projectId={projectId} revision={exportRevision} />
         </div>
       )}
 

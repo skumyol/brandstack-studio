@@ -213,3 +213,19 @@ export async function generateBriefDraft(projectId: number, provider: string = "
 }
 
 export type BriefOut = { id: number; project_id: number; content_markdown: string; content_json: string; version: number; updated_at: string };
+
+export type DecisionOut = { id: number; project_id: number; decision: string; rationale: string; linked_output_ids: string | number[]; created_at: string };
+
+export async function listDecisions(projectId: number): Promise<DecisionOut[]> {
+  return api<DecisionOut[]>(`/projects/${projectId}/decisions`);
+}
+
+export async function createDecision(projectId: number, payload: { decision: string; rationale: string; linked_output_ids: number[] }): Promise<DecisionOut> {
+  return api<DecisionOut>(`/projects/${projectId}/decisions`, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export type ExportJobOut = { id: number; project_id: number; export_type: string; status: string; file_reference: string; created_at: string };
+
+export async function listExportJobs(projectId: number): Promise<ExportJobOut[]> {
+  return api<ExportJobOut[]>(`/projects/${projectId}/export-jobs`);
+}

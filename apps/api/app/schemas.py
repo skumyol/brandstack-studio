@@ -291,6 +291,7 @@ class DecisionOut(BaseModel):
     decision: str
     rationale: str
     linked_output_ids: str | list
+    created_at: datetime
     class Config:
         from_attributes = True
 
@@ -301,6 +302,7 @@ class ExportJobOut(BaseModel):
     export_type: str
     status: str
     file_reference: str
+    created_at: datetime
     class Config:
         from_attributes = True
 
