@@ -95,7 +95,7 @@ function ClientReview({ token }: { token: string }) {
   }
   if (!view || accessFailed) return <main className="page-container flex min-h-dvh max-w-2xl flex-col justify-center">
     <p className="label mb-5">Project review</p>
-    {loading ? <><h1 className="display-title text-4xl">Preparing your review.</h1><p role="status" className="mt-4 text-sm text-muted">Loading the project and shared work…</p></> : <><h1 className="display-title text-4xl">{accessFailed ? "This review link is unavailable." : "We couldn’t open the review."}</h1><p role="alert" className="mt-5 text-sm leading-6 text-muted">{accessFailed ? "The link may have expired or been withdrawn. Ask the studio for a fresh review link." : loadError}</p>{!accessFailed && <button className="studio-button mt-6 w-fit" onClick={() => setAttempt(value => value + 1)}>Retry review</button>}</>}
+    {loading ? <><h1 className="display-title text-4xl">Preparing your review.</h1><p role="status" className="mt-4 text-sm text-muted">Loading the project and shared work…</p></> : <><h1 className="display-title text-4xl">{accessFailed ? "This review link is unavailable." : "We couldn't open the review."}</h1><p role="alert" className="mt-5 text-sm leading-6 text-muted">{accessFailed ? "The link may have expired or been withdrawn. Ask the studio for a fresh review link." : loadError}</p>{!accessFailed && <button className="studio-button mt-6 w-fit" onClick={() => setAttempt(value => value + 1)}>Retry review</button>}</>}
   </main>;
   const approved = view.outputs.filter(output => output.status === "approved").length;
   return <ClientPortalLayout branding={view.branding}><main className="min-h-dvh">

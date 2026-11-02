@@ -143,7 +143,7 @@ export function ModelPicker({ provider, model, models, disabled, title, onChange
         className="input flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted max-w-[220px]"
         onClick={() => setOpen(o => !o)}
         disabled={disabled}
-        title={title || "Model selection — Auto picks the best model for each workflow step"}
+        title={title || "Model selection. Auto picks the best model for each workflow step"}
       >
         <span className="min-w-0 flex-1 truncate text-left">{selectedLabel}</span>
         <ChevronDown className="h-3 w-3 shrink-0" />
@@ -195,7 +195,7 @@ export function ModelPicker({ provider, model, models, disabled, title, onChange
             ) : orError ? (
               <div className="px-2 py-1.5 text-xs text-red-600">Couldn't load OpenRouter models. <button className="ml-2 underline" onClick={() => setOrLoaded(false)}>Retry</button></div>
             ) : filteredOr.length === 0 ? (
-              <div className="px-2 py-1.5 text-xs text-muted">{query ? `No models match “${query}”.` : "No models are available in the catalog."}</div>
+              <div className="px-2 py-1.5 text-xs text-muted">{query ? `No models match "${query}".` : "No models are available in the catalog."}</div>
             ) : (
               filteredOr.map(([vendor, list]) => (
                 <div key={vendor}>

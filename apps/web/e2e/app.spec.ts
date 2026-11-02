@@ -51,7 +51,7 @@ test.describe('Project Creation', () => {
   });
 
   test('create hotel project and open workspace', async ({ page }) => {
-    await page.getByRole('button', { name: '+ New Project' }).click();
+    await page.getByRole('button', { name: '+ New project' }).click();
     await page.locator('form').locator('input').first().fill(`E2E Hotel ${Date.now()}`);
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await page.waitForURL('**/projects/*', { timeout: 10000 });
@@ -59,13 +59,13 @@ test.describe('Project Creation', () => {
   });
 
   test('project type selector shows operator for hotel', async ({ page }) => {
-    await page.getByRole('button', { name: '+ New Project' }).click();
+    await page.getByRole('button', { name: '+ New project' }).click();
     await page.locator('form').locator('select').first().selectOption('hotel');
     await expect(page.locator('label:has-text("Operator")')).toBeVisible();
   });
 
   test('project type selector hides operator for retail', async ({ page }) => {
-    await page.getByRole('button', { name: '+ New Project' }).click();
+    await page.getByRole('button', { name: '+ New project' }).click();
     await page.locator('form').locator('select').first().selectOption('retail');
     await expect(page.locator('label:has-text("Operator")')).not.toBeVisible();
   });
@@ -74,7 +74,7 @@ test.describe('Project Creation', () => {
 test.describe('Project Workspace', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
-    await page.getByRole('button', { name: '+ New Project' }).click();
+    await page.getByRole('button', { name: '+ New project' }).click();
     await page.locator('form').locator('input').first().fill(`E2E Workspace ${Date.now()}`);
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await page.waitForURL('**/projects/*', { timeout: 10000 });
@@ -95,13 +95,13 @@ test.describe('Project Workspace', () => {
     await page.setViewportSize({ width: 375, height: 812 });
     await expect(page.getByRole('button', { name: /^workspace$/i })).toBeVisible();
     await page.getByRole('button', { name: /^outputs$/i }).click();
-    await expect(page.getByRole('button', { name: 'Upload Source' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Upload source' })).toBeVisible();
     await page.getByRole('button', { name: /^workflow$/i }).click();
     await expect(page.getByRole('button', { name: /01 Project Intake Active/ })).toBeVisible();
   });
 
   test('deck preview button is visible', async ({ page }) => {
-    await expect(page.locator('button:has-text("Preview Deck")')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('button:has-text("Preview deck")')).toBeVisible({ timeout: 5000 });
   });
 
   test('export buttons are visible', async ({ page }) => {
@@ -121,7 +121,7 @@ test.describe('Project Workspace', () => {
     for (let i = 0; i < count; i++) {
       const sel = allSelects.nth(i);
       const opts = await sel.locator('option').allTextContents();
-      if (opts.includes('Strategy Deck')) foundTemplate = true;
+      if (opts.includes('Strategy deck')) foundTemplate = true;
       if (opts.includes('Editorial')) foundStyle = true;
     }
     expect(foundTemplate).toBeTruthy();

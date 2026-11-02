@@ -92,7 +92,7 @@ test('settings lists global and studio templates', async ({ page }) => {
 test('new project form offers templates and style, from-template POST', async ({ page }) => {
   const m = mockProjects(page);
   await page.goto('/projects');
-  await page.getByRole('button', { name: /New Project/ }).click();
+  await page.getByRole('button', { name: /New project/ }).click();
   await page.locator('#project-organization').selectOption('3');
   const templateSelect = page.locator('#project-template');
   await expect(templateSelect).toBeVisible();
@@ -109,7 +109,7 @@ test('new project form offers templates and style, from-template POST', async ({
 test('new project without template uses plain POST with style_profile_id', async ({ page }) => {
   const m = mockProjects(page);
   await page.goto('/projects');
-  await page.getByRole('button', { name: /New Project/ }).click();
+  await page.getByRole('button', { name: /New project/ }).click();
   await page.locator('#project-organization').selectOption('3');
   await page.locator('#project-style').selectOption('11');
   await page.locator('#project-name').fill('Plain Project');

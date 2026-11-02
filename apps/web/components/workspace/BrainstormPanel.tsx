@@ -365,10 +365,10 @@ export function BrainstormPanel({ projectId, onSaveContext }: { projectId: numbe
             model={model}
             models={availableModels}
             disabled={streaming}
-            title="Model selection — Auto picks the best model for brainstorming"
+            title="Model selection. Auto picks the best model for brainstorming"
             onChange={(p, m) => { setProvider(p); setModel(m); }}
           />
-          <span className="ml-auto text-xs font-medium text-accent">Brainstorm Mode</span>
+          <span className="ml-auto text-xs font-medium text-accent">Brainstorm mode</span>
         </div>
       </div>
       <AIConnectionNotice state={connection.state} onRetry={connection.retry} />

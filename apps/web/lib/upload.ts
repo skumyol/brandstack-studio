@@ -27,7 +27,7 @@ export function fileToBase64(file: File): Promise<string> {
 export function validateFile(file: File): string | null {
   if (file.size > MAX_FILE_SIZE) {
     const sizeMB = (file.size / 1024 / 1024).toFixed(1);
-    return `File too large (${sizeMB}MB). Max 10MB.`;
+    return `File too large (${sizeMB} MB). The limit is 10 MB.`;
   }
   if (!FILE_MIME_TYPES.includes(file.type)) {
     return `Unsupported type: ${file.type || "unknown"}. Supported: PDF, PNG, JPEG, WebP, GIF, text.`;

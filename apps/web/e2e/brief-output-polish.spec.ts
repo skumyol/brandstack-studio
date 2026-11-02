@@ -47,7 +47,7 @@ test('brief history lists versions and restore repopulates the form', async ({ p
   ];
   const m = await mockWorkspace(page, { versions });
   await page.goto('/projects/401');
-  await page.getByRole('button', { name: /Project Brief/ }).click();
+  await page.getByRole('button', { name: /Project brief/ }).click();
   await expect(page.getByRole('button', { name: 'Draft from conversations' })).toBeVisible();
   await page.getByRole('button', { name: 'History' }).first().click();
   await expect(page.getByText('v2')).toBeVisible();
@@ -62,7 +62,7 @@ test('brief history lists versions and restore repopulates the form', async ({ p
 test('brief history shows empty state', async ({ page }) => {
   await mockWorkspace(page, { versions: [] });
   await page.goto('/projects/401');
-  await page.getByRole('button', { name: /Project Brief/ }).click();
+  await page.getByRole('button', { name: /Project brief/ }).click();
   await expect(page.getByRole('button', { name: 'Draft from conversations' })).toBeVisible();
   await page.getByRole('button', { name: 'History' }).first().click();
   await expect(page.getByText('No earlier versions.')).toBeVisible();
@@ -71,7 +71,7 @@ test('brief history shows empty state', async ({ page }) => {
 test('draft from conversations fills only untouched fields', async ({ page }) => {
   await mockWorkspace(page, { generated: { market: 'AI market', name: 'AI name' } });
   await page.goto('/projects/401');
-  await page.getByRole('button', { name: /Project Brief/ }).click();
+  await page.getByRole('button', { name: /Project brief/ }).click();
   const name = page.getByRole('textbox', { name: 'Project name' });
   await name.fill('My own name');
   await page.getByRole('button', { name: 'Draft from conversations' }).click();

@@ -64,12 +64,12 @@ for (const width of [375,768,1440]) {
     await page.getByRole('button',{name:'What makes this brand worth choosing?'}).click();
     await expect(page.getByRole('textbox',{name:'Brainstorm message'})).toHaveValue('What makes this brand worth choosing?');
     if (width < 1280) await page.getByRole('button',{name:'workflow',exact:true}).click();
-    await expect(page.getByRole('button',{name:'Mark Complete & Continue →'})).toBeInViewport();
+    await expect(page.getByRole('button',{name:'Mark complete & continue →'})).toBeInViewport();
     const list = page.getByRole('complementary',{name:'Project workflow'}).locator('.workspace-scroll');
     await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await expect(page.getByRole('button',{name:/16 Brand development/})).toBeInViewport();
     if (width < 1280) await page.getByRole('button',{name:'outputs',exact:true}).click();
-    await expect(page.getByRole('button',{name:'Upload Source'})).toBeInViewport();
+    await expect(page.getByRole('button',{name:'Upload source'})).toBeInViewport();
   });
 }
 
@@ -180,9 +180,9 @@ test('deck preview exposes failures and protects local edits when closing', asyn
     await route.fulfill(attempts === 1 ? {status:503,contentType:'application/json',body:'{"detail":"Deck temporarily unavailable"}'} : {contentType:'application/json',body:JSON.stringify({slides:[{slide_type:'title',title:'Brand direction'}]})});
   });
   await page.goto('/projects/401');
-  await page.getByRole('button',{name:'Preview Deck',exact:true}).click();
+  await page.getByRole('button',{name:'Preview deck',exact:true}).click();
   await expect(page.getByRole('main').getByRole('alert')).toContainText('Deck temporarily unavailable');
-  await page.getByRole('button',{name:'Preview Deck',exact:true}).click();
+  await page.getByRole('button',{name:'Preview deck',exact:true}).click();
   const dialog = page.getByRole('dialog',{name:'Deck preview',exact:true});
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button',{name:'Edit',exact:true}).click();
@@ -200,7 +200,7 @@ test('completed-step review loads a conversation when expanded', async ({page}) 
   await page.route('**/api/projects/401/workflow', route => route.fulfill({contentType:'application/json',body:JSON.stringify([{id:1,step_key:'intake',label:'Project Intake',status:'completed',order_index:0}])}));
   await page.route('**/api/projects/401/chat/messages?thread_id=1', route => route.fulfill({contentType:'application/json',body:JSON.stringify([{id:1,role:'assistant',content:'The story begins with the neighbourhood.'}])}));
   await page.goto('/projects/401');
-  await expect(page.getByText('Conversation History (1 chat)')).toBeVisible();
+  await expect(page.getByText('Conversation history (1 chat)')).toBeVisible();
   await expect(page.getByText('No messages in this chat.')).toBeHidden();
   await page.getByRole('button',{name:/Strategy 0 messages/}).click();
   await expect(page.getByText('The story begins with the neighbourhood.')).toBeVisible();
@@ -353,7 +353,7 @@ test('returning after provider setup updates the connection state and keeps the 
  await expect(page.getByText('Preview mode.',{exact:true})).toBeHidden();await expect(composer).toHaveValue('Keep this thought while I connect a provider.');
 });
 
-for(const name of ['Share review','Preview Deck'])test(`${name} returns focus to its opener after Escape`,async({page})=>{
+for(const name of ['Share review','Preview deck'])test(`${name} returns focus to its opener after Escape`,async({page})=>{
  await page.route('**/api/projects/401/exports/deck-json',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({document_type:'brand_strategy_deck',slides:[{type:'cover',title:'Morrow House'}]})}));
  await page.goto('/projects/401');const opener=page.getByRole('button',{name,exact:true});await opener.click();
  await expect(page.getByRole('dialog')).toBeVisible();await page.keyboard.press('Escape');

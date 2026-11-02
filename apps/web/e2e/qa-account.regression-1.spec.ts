@@ -182,14 +182,14 @@ test('provider save reports errors, preserves retry input, and retains branding 
   await expect(page.getByLabel('Organization',{exact:true})).toHaveValue('11');
   await page.getByLabel('Organization',{exact:true}).selectOption('22');
   await page.getByLabel('Welcome message',{exact:true}).fill('Garden pending draft');
-  await page.getByRole('button',{name:'+ Add Provider Key',exact:true}).click();
+  await page.getByRole('button',{name:'+ Add provider key',exact:true}).click();
   await expect(page.getByLabel('Use as default provider')).not.toBeChecked();
   await page.getByLabel('API key',{exact:true}).fill('qa-placeholder-key');
-  await page.getByRole('button',{name:'Save Key',exact:true}).click();
+  await page.getByRole('button',{name:'Save key',exact:true}).click();
   await expect(page.getByRole('region',{name:'Provider keys'}).getByRole('alert')).toContainText('Provider save unavailable');
   await expect(page.getByLabel('API key',{exact:true})).toHaveValue('qa-placeholder-key');
   await page.screenshot({path:testInfo.outputPath('provider-failure-after.png')});
-  await page.getByRole('button',{name:'Save Key',exact:true}).click();
+  await page.getByRole('button',{name:'Save key',exact:true}).click();
   await expect(page.getByText('Provider key saved.',{exact:true})).toBeVisible();
   await expect(page.getByLabel('Organization',{exact:true})).toHaveValue('22');
   await expect(page.getByLabel('Welcome message',{exact:true})).toHaveValue('Garden pending draft');

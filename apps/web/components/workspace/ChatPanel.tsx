@@ -823,13 +823,13 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
             model={model}
             models={availableModels}
             disabled={streaming || agent === "hermes"}
-            title={agent === "hermes" ? "Hermes manages its own provider" : "Model selection — Auto picks the best model for each workflow step"}
+            title={agent === "hermes" ? "Hermes manages its own provider" : "Model selection. Auto picks the best model for each workflow step"}
             onChange={(p, m) => { setProvider(p); setModel(m); }}
           />
           <button className="text-xs text-muted hover:text-ink" onClick={() => setShowSearch(!showSearch)} disabled={streaming}>Search projects</button>
           <div className="ml-auto flex items-center gap-1.5">
             {(() => { const a = agents.find(x => x.id === agent); return a ? <span className="text-xs text-muted hidden sm:inline">{a.desc}</span> : null; })()}
-            <select className="input px-2 py-0.5 text-xs" value={agent} onChange={e => setAgent(e.target.value)} disabled={streaming || classifying} title="AI agent persona — each has different expertise">
+            <select className="input px-2 py-0.5 text-xs" value={agent} onChange={e => setAgent(e.target.value)} disabled={streaming || classifying} title="Each agent persona has different expertise">
               {agents.filter(a => a.id !== "hermes" || hermesEnabled).map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
             {classifying && <span className="text-xs text-accent animate-pulse">Classifying...</span>}
@@ -848,7 +848,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
             className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-xs text-muted hover:text-ink hover:bg-white transition"
             onClick={newChat}
             disabled={streaming || threadBusy || historyLoading}
-            title="Start a new conversation — old chat is preserved"
+            title="Start a new conversation. Old chat is preserved"
           >
             <Plus className="h-3 w-3" /> New
           </button>
@@ -867,7 +867,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
       {showThreadList && threads.length > 0 && (
         <div className="shrink-0 border-b border-line bg-stonepanel/30 p-2 space-y-0.5">
           <div className="flex items-center justify-between mb-1">
-            <span className="text-xs font-medium text-muted uppercase tracking-wider">Chat History</span>
+            <span className="text-xs font-medium text-muted uppercase tracking-wider">Chat history</span>
             <button aria-label="Close chat history" className="min-h-11 min-w-11 text-muted hover:text-ink" onClick={() => setShowThreadList(false)}><X className="h-3 w-3" /></button>
           </div>
           {threads.map(t => (

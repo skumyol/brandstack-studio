@@ -140,7 +140,7 @@ export function DeckPreview({ projectId }: { projectId: number }) {
   if (!open) {
     return (
       <div className="max-w-[240px] shrink-0 text-right"><button className="studio-button-secondary whitespace-nowrap text-xs" ref={triggerRef} onClick={loadDeck} disabled={loading}>
-        {loading ? "Loading…" : "Preview Deck"}
+        {loading ? "Loading…" : "Preview deck"}
       </button>{error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}</div>
     );
   }
@@ -149,7 +149,7 @@ export function DeckPreview({ projectId }: { projectId: number }) {
     <dialog ref={dialogRef} aria-label="Deck preview" onCancel={e => { e.preventDefault(); closePreview(); }} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex-col bg-ink text-paper open:flex" onClick={e => { if (e.target === e.currentTarget) closePreview(); }}>
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-paper" onClick={e => e.stopPropagation()}>
         <div className="flex items-center gap-3">
-          <div className="label text-paper/60">Deck Preview</div>
+          <div className="label text-paper/60">Deck preview</div>
           <button
             className={`rounded-full px-2.5 py-0.5 text-xs transition ${editMode ? "bg-accent text-white" : "bg-white/10 text-paper/70 hover:bg-white/20"}`}
             onClick={() => setEditMode(!editMode)}

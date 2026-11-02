@@ -62,7 +62,7 @@ export function ClientFeedbackPanel({ projectId, revision, outputs, onOpenOutput
       // Invalidate an older refresh before committing the returned status.
       requestVersion.current++;
       setItems(previous => previous.map(row => row.id === item.id ? updated : row));
-      setNotice(status === "addressed" ? "Feedback marked addressed. The client’s original message stays in the history." : "Feedback reopened for follow-up.");
+      setNotice(status === "addressed" ? "Feedback marked addressed. The client's original message stays in the history." : "Feedback reopened for follow-up.");
       setAttempt(value => value + 1);
     } catch (err) {
       if (mounted.current) setErrors(previous => ({ ...previous, [item.id]: err instanceof Error ? err.message : "Could not update this feedback. Try again." }));
@@ -75,7 +75,7 @@ export function ClientFeedbackPanel({ projectId, revision, outputs, onOpenOutput
   const filtered = items.filter(item => filter === "all" || (filter === "open" ? item.status === "open" : item.status !== "open"));
   return <section aria-label="Client feedback inbox" className="min-h-0 flex-1 overflow-y-auto">
     <div className="mb-4 flex items-start justify-between gap-3">
-      <p className="text-sm leading-6 text-muted">{readOnly ? "Comments and decisions from the client review, with the studio’s follow-up status." : "Comments and decisions from the review. Mark each one addressed when the studio has followed up."}</p>
+      <p className="text-sm leading-6 text-muted">{readOnly ? "Comments and decisions from the client review, with the studio's follow-up status." : "Comments and decisions from the review. Mark each one addressed when the studio has followed up."}</p>
       <button aria-label="Refresh feedback" className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md border border-line hover:bg-paper" disabled={loading || Object.keys(pending).length > 0} onClick={() => setAttempt(value => value + 1)}><RefreshCw size={16} aria-hidden="true" /></button>
     </div>
     <div className="mb-4 flex flex-wrap gap-1" aria-label="Filter client feedback">
@@ -86,7 +86,7 @@ export function ClientFeedbackPanel({ projectId, revision, outputs, onOpenOutput
     {notice && <p role="status" className="mb-4 rounded-md bg-paper p-3 text-sm text-accent">{notice}</p>}
     {loaded && !loading && !loadError && !filtered.length && <div className="rounded-lg border border-dashed border-line p-5">
       {filter === 'open' && items.length ? <Check className="mb-4 text-accent" size={22} aria-hidden="true" /> : <MessageSquare className="mb-4 text-accent" size={22} aria-hidden="true" />}
-      <h4 className="display-title text-2xl">{filter === 'open' && items.length ? 'You’re up to date.' : filter === 'addressed' ? 'Nothing addressed yet.' : 'Room for a conversation.'}</h4>
+      <h4 className="display-title text-2xl">{filter === 'open' && items.length ? "You're up to date." : filter === 'addressed' ? 'Nothing addressed yet.' : 'Room for a conversation.'}</h4>
       <p className="mt-3 text-sm leading-6 text-muted">{filter === 'open' && items.length ? 'All feedback has been followed up. The full conversation stays in All feedback.' : filter === 'addressed' ? 'Feedback you mark addressed will appear here.' : 'Share a review link. Client comments and signed decisions will arrive here.'}</p>
     </div>}
     <div className="space-y-3">{filtered.map(item => {

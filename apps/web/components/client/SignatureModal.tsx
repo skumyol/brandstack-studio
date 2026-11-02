@@ -42,7 +42,7 @@ export function SignatureModal({ action, onSubmit, onClose, returnFocusTo }: {
   return <dialog ref={dialog} aria-labelledby="signature-title" aria-describedby="signature-description" onCancel={event => { event.preventDefault(); if (!pending.current) onClose(); }} className="m-auto max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-lg overflow-y-auto rounded-lg border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-ink/50">
     <form onSubmit={submit} className="p-6 sm:p-8" aria-busy={saving}>
       <div className="mb-5 flex items-center justify-between"><span className="label">Record your decision</span><button type="button" aria-label="Close decision" disabled={saving} onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-paper"><X size={18} /></button></div>
-      <h2 id="signature-title" className="display-title text-4xl">{isApproval ? "Ready to move forward." : "Let’s refine the direction."}</h2>
+      <h2 id="signature-title" className="display-title text-4xl">{isApproval ? "Ready to move forward." : "Let's refine the direction."}</h2>
       <p id="signature-description" className="mt-4 text-sm leading-6 text-muted">{isApproval ? "Your approval and typed signature will be shared with the studio." : "Tell the studio what needs attention. Your request and typed signature will be recorded."}</p>
       <fieldset disabled={saving} className="mt-6 space-y-5">
         <div><label htmlFor="signer-name" className="label">Full name</label><input autoFocus id="signer-name" name="name" autoComplete="name" required maxLength={255} className="input mt-2" value={name} onChange={e => setName(e.target.value)} /></div>

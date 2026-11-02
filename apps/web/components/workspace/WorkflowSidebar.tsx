@@ -278,13 +278,13 @@ export function WorkflowSidebar({
           className="mt-1 flex items-center gap-1 rounded-lg border border-dashed border-line px-2.5 py-1.5 text-xs text-muted hover:text-ink hover:bg-white/50 transition"
           onClick={() => setShowAddList(true)}
         >
-          <Plus className="h-3 w-3" /> Add Step
+          <Plus className="h-3 w-3" /> Add step
         </button>
       )}
       {editMode && showAddList && (
         <div className="mt-1 space-y-1 rounded-lg border border-line bg-white/70 p-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted uppercase tracking-wider">Available Steps</span>
+            <span className="text-xs font-medium text-muted uppercase tracking-wider">Available steps</span>
             <button aria-label="Close available steps" className="text-muted hover:text-ink" onClick={() => setShowAddList(false)}>
               <X className="h-3 w-3" />
             </button>
@@ -317,8 +317,8 @@ export function WorkflowSidebar({
             Marking complete locks this step and unlocks the next one. Your chat history and saved outputs are preserved.
             {nextStep && <span className="mt-1 block text-ink">Next: <span className="font-medium">{nextStep.label}</span></span>}
           </div>
-          <button className="studio-button w-full text-xs py-1.5" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "completed")}>{busy ? "Completing…" : "Mark Complete & Continue →"}</button>
-          <button className="w-full text-xs text-muted hover:text-ink" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "skipped")}>Skip Step</button>
+          <button className="studio-button w-full text-xs py-1.5" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "completed")}>{busy ? "Completing…" : "Mark complete & continue →"}</button>
+          <button className="w-full text-xs text-muted hover:text-ink" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "skipped")}>Skip step</button>
         </div>
       )}
     </aside>

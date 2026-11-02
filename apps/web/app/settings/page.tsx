@@ -230,7 +230,7 @@ export default function SettingsPage() {
           ))}
           {showKeyForm ? (
             <form onSubmit={save} className="studio-card mt-4 p-5" aria-busy={keyAction === "save"}>
-              <h3 className="label">Add Provider Key</h3>
+              <h3 className="label">Add provider key</h3>
               <fieldset disabled={!!keyAction} className="mt-4 space-y-3">
                 <div><label htmlFor="key-provider" className="label">Provider</label><select id="key-provider" className="input mt-1" value={provider} onChange={e => { setProvider(e.target.value); setApiKey(""); setIsDefaultKey(keys.length === 0 || !!keys.find(key => key.provider === e.target.value)?.is_default); }}><option value="openrouter">OpenRouter</option><option value="nvidia">NVIDIA</option><option value="openai">OpenAI / GPT</option><option value="anthropic">Anthropic / Claude</option><option value="deepseek">DeepSeek</option><option value="qwen">Qwen</option></select></div>
                 <div><label htmlFor="key-label" className="label">Label</label><input id="key-label" className="input mt-1" value={label} onChange={e => setLabel(e.target.value)} placeholder="e.g. My OpenAI key" /></div>
@@ -238,12 +238,12 @@ export default function SettingsPage() {
                 <div><label htmlFor="key-secret" className="label">API key</label><input id="key-secret" required autoComplete="off" className="input mt-1" type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="sk-..." /></div>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={isDefaultKey} onChange={e => setIsDefaultKey(e.target.checked)} />Use as default provider</label>
                 <div className="flex gap-2">
-                  <button disabled={keysLoading || modelsLoading || !!modelsError || !defaultModel || !!keyAction} className="studio-button text-sm" type="submit">{keyAction === "save" ? "Saving key…" : "Save Key"}</button>
+                  <button disabled={keysLoading || modelsLoading || !!modelsError || !defaultModel || !!keyAction} className="studio-button text-sm" type="submit">{keyAction === "save" ? "Saving key…" : "Save key"}</button>
                   <button className="studio-button-secondary text-sm" type="button" onClick={() => { setApiKey(""); setShowKeyForm(false); setKeyError(""); }}>Cancel</button>
                 </div>
               </fieldset>
             </form>
-          ) : <button disabled={keysLoading || !!keysError} className="studio-button-secondary mt-4 text-sm" onClick={openKeyForm}>+ Add Provider Key</button>}
+          ) : <button disabled={keysLoading || !!keysError} className="studio-button-secondary mt-4 text-sm" onClick={openKeyForm}>+ Add provider key</button>}
         </section>
 
         <AISettings />

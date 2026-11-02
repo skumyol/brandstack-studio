@@ -72,7 +72,7 @@ for (const failure of [
     });
     await page.goto('/projects',{waitUntil:'domcontentloaded'});
     await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
-    await page.getByRole('button',{name:'+ New Project',exact:true}).click();
+    await page.getByRole('button',{name:'+ New project',exact:true}).click();
     await page.getByLabel('Name',{exact:true}).fill('Retry Hotel');
     await page.getByRole('button',{name:'Create',exact:true}).click();
     await expect(page.getByRole('main').getByRole('alert')).toContainText(failure.expected);
@@ -98,7 +98,7 @@ test('project creation blocks duplicate submissions while a request is pending',
   });
   await page.goto('/projects',{waitUntil:'domcontentloaded'});
   await expect(page.getByRole('link',{name:/QA Hotel/})).toBeVisible();
-  await page.getByRole('button',{name:'+ New Project',exact:true}).click();
+  await page.getByRole('button',{name:'+ New project',exact:true}).click();
   await page.getByLabel('Name',{exact:true}).fill('Pending project');
   await page.getByRole('button',{name:'Create',exact:true}).click();
   await expect.poll(()=>submissions).toBe(1);
@@ -134,9 +134,9 @@ for (const mode of ['structured','markdown']) {
       await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({content_markdown:submitted.content_markdown || '# First edit'})});
     });
     await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
-    await page.getByRole('button',{name:/Project Brief/}).click();
+    await page.getByRole('button',{name:/Project brief/}).click();
     if(mode === 'markdown') await page.getByRole('button',{name:'MD',exact:true}).click();
-    const input=page.getByPlaceholder(mode === 'structured' ? 'Project name' : '# Project Brief...',{exact:true});
+    const input=page.getByPlaceholder(mode === 'structured' ? 'Project name' : '# Project brief...',{exact:true});
     await input.fill('First edit');
     await page.getByRole('button',{name:'Save *',exact:true}).click();
     await expect.poll(()=>submissions.length).toBe(1);
@@ -167,7 +167,7 @@ test('failed brief saves retain editable text and allow retry',async ({page})=>{
     await route.fulfill({status:attempts === 1 ? 503 : 200,contentType:'application/json',body:attempts === 1 ? '{"detail":"Brief service unavailable"}' : '{"content_markdown":"# Preserved edit"}'});
   });
   await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
-  await page.getByRole('button',{name:/Project Brief/}).click();
+  await page.getByRole('button',{name:/Project brief/}).click();
   await page.getByPlaceholder('Project name',{exact:true}).fill('Preserved edit');
   await page.getByRole('button',{name:'Save *',exact:true}).click();
   await expect(page.getByRole('main').getByRole('alert')).toContainText('Brief service unavailable');
@@ -181,7 +181,7 @@ test('AI brief refresh preserves manually cleared and edited fields',async ({pag
   let refresh=false;
   await page.route('**/api/projects/401/brief',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({content_markdown:'# Original',content_json:{fields:{project_name:refresh ? 'AI update' : 'Original'}}})}));
   await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
-  await page.getByRole('button',{name:/Project Brief/}).click();
+  await page.getByRole('button',{name:/Project brief/}).click();
   await page.getByPlaceholder('Project name',{exact:true}).fill('');
   refresh=true;
   const response=page.waitForResponse('**/api/projects/401/brief');
@@ -246,7 +246,7 @@ test('workflow chat initializes on first visit and switching tabs preserves brai
   const brainstormLoaded=page.waitForResponse(response=>new URL(response.url()).pathname === '/api/projects/401/chat/messages');
   await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
   await brainstormLoaded;
-  await expect(page.getByRole('button',{name:/Project Brief/})).toBeVisible();
+  await expect(page.getByRole('button',{name:/Project brief/})).toBeVisible();
   expect(threadRequests).toHaveLength(0);
   await page.getByPlaceholder('Brainstorm anything...').fill('Keep this brainstorm draft');
   await page.getByRole('button',{name:'Chat',exact:true}).click();

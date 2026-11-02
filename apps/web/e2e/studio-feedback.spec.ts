@@ -49,7 +49,7 @@ test.describe('studio feedback inbox',()=>{
     await expect(inbox.getByRole('alert')).toContainText('Please retry updating feedback');
     await expect(inbox.getByText(feedback.feedback_text,{exact:true})).toBeVisible();
     await inbox.getByRole('button',{name:'Mark addressed',exact:true}).click();
-    await expect(inbox.getByRole('heading',{name:'You’re up to date.'})).toBeVisible();
+    await expect(inbox.getByRole('heading',{name:"You're up to date."})).toBeVisible();
     await inbox.getByRole('button',{name:'Addressed',exact:true}).click();
     await expect(inbox.getByText(feedback.feedback_text,{exact:true})).toBeVisible();
     await inbox.getByRole('button',{name:'Reopen feedback',exact:true}).click();
@@ -103,7 +103,7 @@ test('a real client comment reaches the studio inbox and can be followed up',asy
     await clientPage.getByRole('textbox').fill(feedback.feedback_text);await clientPage.getByRole('button',{name:'Send comment',exact:true}).click();
     await expect(inbox.getByText(feedback.feedback_text,{exact:true})).toBeVisible();
     await inbox.getByRole('button',{name:'Mark addressed',exact:true}).click();
-    await expect(inbox.getByRole('heading',{name:'You’re up to date.'})).toBeVisible();
+    await expect(inbox.getByRole('heading',{name:"You're up to date."})).toBeVisible();
     await clientPage.reload();await expect(clientPage.locator('#feedback-history')).toContainText(feedback.feedback_text);
     await inbox.getByRole('button',{name:'Addressed',exact:true}).click();await expect(inbox.getByText(feedback.feedback_text,{exact:true})).toBeVisible();
     await ownerPage.screenshot({path:'.playwright-mcp/studio-feedback-production.png',fullPage:true});

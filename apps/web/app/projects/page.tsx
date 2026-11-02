@@ -124,7 +124,7 @@ export default function ProjectsPage() {
       <div className="page-container flex-1">
         <div className="mb-10 flex flex-wrap items-end justify-between gap-6">
           <div><p className="label mb-4">Your studio / Projects</p><h1 className="display-title text-5xl sm:text-6xl">Good brands start here.</h1><p className="mt-4 text-sm leading-6 text-muted">A place for every brief. A clear path from strategy to handover.</p></div>
-          <button className={showForm ? "studio-button-secondary" : "studio-button"} aria-label={showForm ? "Cancel" : "+ New Project"} aria-expanded={showForm} aria-controls="new-project-form" disabled={creating} onClick={() => { setShowForm(!showForm); setError(""); }}>{showForm ? <><X size={16} aria-hidden="true" />Cancel</> : <><span aria-hidden="true">+</span><span>New Project</span></>}</button>
+          <button className={showForm ? "studio-button-secondary" : "studio-button"} aria-label={showForm ? "Cancel" : "+ New project"} aria-expanded={showForm} aria-controls="new-project-form" disabled={creating} onClick={() => { setShowForm(!showForm); setError(""); }}>{showForm ? <><X size={16} aria-hidden="true" />Cancel</> : <><span aria-hidden="true">+</span><span>New project</span></>}</button>
         </div>
 
         {error && <div role="alert" className="mb-4 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}{!showForm && <button className="ml-3 underline" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Retry</button>}</div>}
@@ -165,10 +165,10 @@ export default function ProjectsPage() {
           <div className="mb-5 flex flex-wrap items-center gap-3">
             <div className="relative min-w-[180px] flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-3.5 text-muted" aria-hidden="true" /><input ref={searchRef} aria-label="Search projects" type="search" className="input pl-10" placeholder="Search projects, clients, markets…" value={query} onChange={e => setQuery(e.target.value)} /></div>
             <select aria-label="Filter projects by type" className="input w-auto flex-1 sm:flex-none" value={filterType} onChange={e => setFilterType(e.target.value)}>
-              <option value="all">All Types</option><option value="hotel">Hotel</option><option value="retail">Retail</option><option value="place">Place</option>
+              <option value="all">All types</option><option value="hotel">Hotel</option><option value="retail">Retail</option><option value="place">Place</option>
             </select>
             <select aria-label="Sort projects" className="input w-auto flex-1 sm:flex-none" value={sortBy} onChange={e => setSortBy(e.target.value as typeof sortBy)}>
-              <option value="activity">Sort: Recent Activity</option><option value="progress">Sort: Progress</option><option value="name">Sort: Name</option>
+              <option value="activity">Sort: Recent activity</option><option value="progress">Sort: Progress</option><option value="name">Sort: Name</option>
             </select>
           </div>
         )}
@@ -182,7 +182,7 @@ export default function ProjectsPage() {
               <ArrowRight size={20} aria-hidden="true" className="project-arrow hidden text-accent transition-transform lg:block" />
             </Link>
           ))}
-          {!loading && !error && sorted.length === 0 && <div className="rounded-lg border border-dashed border-line px-6 py-16 text-center"><FolderOpen size={32} strokeWidth={1.25} className="mx-auto mb-5 text-accent" aria-hidden="true" /><h3 className="display-title text-3xl">{projects.length ? "A little too specific?" : "Your next brand starts with a brief."}</h3><p className="mt-3 text-sm text-muted">{projects.length ? "No projects match this filter." : 'No projects yet. Click "New Project" to get started.'}</p><button className="studio-button-secondary mt-6" onClick={() => { if (projects.length) { setQuery(""); setFilterType("all"); searchRef.current?.focus(); } else setShowForm(true); }}>{projects.length ? "Clear filters" : "Start a project"}</button></div>}
+          {!loading && !error && sorted.length === 0 && <div className="rounded-lg border border-dashed border-line px-6 py-16 text-center"><FolderOpen size={32} strokeWidth={1.25} className="mx-auto mb-5 text-accent" aria-hidden="true" /><h3 className="display-title text-3xl">{projects.length ? "A little too specific?" : "Your next brand starts with a brief."}</h3><p className="mt-3 text-sm text-muted">{projects.length ? "No projects match this filter." : 'No projects yet. Click "New project" to get started.'}</p><button className="studio-button-secondary mt-6" onClick={() => { if (projects.length) { setQuery(""); setFilterType("all"); searchRef.current?.focus(); } else setShowForm(true); }}>{projects.length ? "Clear filters" : "Start a project"}</button></div>}
         </div>
         <p className="mt-10 border-t border-line pt-5 text-xs text-muted">BrandStack Studio <span className="mx-2">/</span> Thoughtfully built for the work behind the brand.</p>
       </div>

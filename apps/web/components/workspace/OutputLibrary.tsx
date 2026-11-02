@@ -259,7 +259,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
           <p className="label mb-3">Deck settings</p>
           <div className="flex gap-1.5">
             <select aria-label="Deck template" className="input flex-1 text-xs" value={exportTemplate} onChange={e => setExportTemplate(e.target.value)}>
-              <option value="strategy_deck">Strategy Deck</option>
+              <option value="strategy_deck">Strategy deck</option>
               <option value="naming_presentation">Naming</option>
               <option value="brand_guidelines">Guidelines</option>
               <option value="experience_blueprint">Experience</option>

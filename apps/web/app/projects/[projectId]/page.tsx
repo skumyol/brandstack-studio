@@ -73,7 +73,7 @@ export default function ProjectWorkspace() {
     if (currentProject.current === projectId) await load();
   }
   async function saveBrainstormContext(content: string) {
-    await api(`/projects/${projectId}/outputs`, { method: "POST", body: JSON.stringify({ title: "Brainstorm Context", output_type: "brainstorm_context", content_markdown: content, content_json: {} }) });
+    await api(`/projects/${projectId}/outputs`, { method: "POST", body: JSON.stringify({ title: "Brainstorm context", output_type: "brainstorm_context", content_markdown: content, content_json: {} }) });
     if (currentProject.current === projectId) await load();
   }
   async function updateStepStatus(stepKey: string, status: "active" | "completed" | "skipped") {

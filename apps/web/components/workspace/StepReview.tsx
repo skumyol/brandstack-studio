@@ -95,7 +95,7 @@ export function StepReview({ projectId, step, onReopen }: { projectId: number; s
             disabled={saving} onClick={onReopen}
             title="Reopen this step to continue chatting"
           >
-            <RotateCcw className="h-3 w-3" /> Reopen Step
+            <RotateCcw className="h-3 w-3" /> Reopen step
           </button>
         </div>
       </div>
@@ -112,7 +112,7 @@ export function StepReview({ projectId, step, onReopen }: { projectId: number; s
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-emerald-700">
               <FileText className="h-3.5 w-3.5" />
-              AI Step Summary
+              AI step summary
             </div>
             <div className="space-y-2">
               {summaryOutputs.map(output => (
@@ -154,7 +154,7 @@ export function StepReview({ projectId, step, onReopen }: { projectId: number; s
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
               <FileText className="h-3.5 w-3.5" />
-              Saved Outputs ({regularOutputs.length})
+              Saved outputs ({regularOutputs.length})
             </div>
             <div className="space-y-2">
               {regularOutputs.map(output => (
@@ -197,7 +197,7 @@ export function StepReview({ projectId, step, onReopen }: { projectId: number; s
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted">
               <MessageSquare className="h-3.5 w-3.5" />
-              Conversation History ({threads.length} {threads.length === 1 ? "chat" : "chats"})
+              Conversation history ({threads.length} {threads.length === 1 ? "chat" : "chats"})
             </div>
             <div className="space-y-2">
               {threads.map(t => {

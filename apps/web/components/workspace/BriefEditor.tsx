@@ -238,7 +238,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
 
   if (!loaded) return (
     <div className="shrink-0 border-b border-line bg-white/35 px-4 py-2">
-      <div className="label">Project Brief</div>
+      <div className="label">Project brief</div>
       {error && <div role="alert" className="mt-1 text-xs text-red-700">{error} <button className="underline" onClick={() => setLoadAttempt(value => value + 1)}>Retry</button></div>}
     </div>
   );
@@ -251,7 +251,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
           onClick={() => setExpanded(!expanded)}
         >
           <span className={`text-xs transition-transform ${expanded ? "rotate-90" : ""}`}>▶</span>
-          Project Brief
+          Project brief
           {totalFields > 0 && (
             <span className="text-xs text-muted">
               {filledCount}/{totalFields} filled
@@ -364,7 +364,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
               className="input min-h-[80px] px-2 py-1 font-mono text-xs leading-4"
               value={markdown}
               onChange={e => setMarkdown(e.target.value)}
-              placeholder="# Project Brief..."
+              placeholder="# Project brief..."
             />
           )}
         </div>
