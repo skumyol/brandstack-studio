@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { api, ApiError, Project, Organization, DashboardStats } from "@/lib/api";
+import { api, ApiError, Project, Organization, DashboardStats, StyleProfile, ProjectTemplate, listStyleProfiles, listOrgTemplates, listGlobalTemplates, createProjectFromTemplate } from "@/lib/api";
 import { ArrowRight, Search, Plus, FolderOpen, X } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
 
@@ -45,6 +45,28 @@ export default function ProjectsPage() {
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const [sortBy, setSortBy] = useState<"activity" | "progress" | "name">("activity");
+  const [styleProfiles, setStyleProfiles] = useState<StyleProfile[]>([]);
+  const [orgTemplates, setOrgTemplates] = useState<ProjectTemplate[]>([]);
+  const [globalTemplates, setGlobalTemplates] = useState<ProjectTemplate[]>([]);
+  const [styleProfileId, setStyleProfileId] = useState<number | null>(null);
+  const [templateId, setTemplateId] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    listGlobalTemplates().then(t => { if (!cancelled) setGlobalTemplates(t); }).catch(() => {});
+    if (!orgId) {
+      setStyleProfiles([]); setOrgTemplates([]);
+      return () => { cancelled = true; };
+    }
+    Promise.all([listStyleProfiles(orgId), listOrgTemplates(orgId)])
+      .then(([s, t]) => {
+        if (cancelled) return;
+        setStyleProfiles(s);
+        setOrgTemplates(t);
+      })
+      .catch(() => { if (!cancelled) { setStyleProfiles([]); setOrgTemplates([]); } });
+    return () => { cancelled = true; };
+  }, [orgId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -74,7 +96,10 @@ export default function ProjectsPage() {
     creatingRef.current = true;
     setCreating(true);
     try {
-      const project = await api<Project>("/projects", { method: "POST", body: JSON.stringify({ name: name.trim(), project_type: projectType, market, client_name: client, operator_name: activeFields.includes("operator_name") ? operatorName : "", stage: "strategy", org_id: orgId }) });
+      const payload = { name: name.trim(), project_type: projectType, market, client_name: client, operator_name: activeFields.includes("operator_name") ? operatorName : "", stage: "strategy", org_id: orgId, style_profile_id: styleProfileId };
+      const project = templateId
+        ? await createProjectFromTemplate({ ...payload, template_id: templateId })
+        : await api<Project>("/projects", { method: "POST", body: JSON.stringify(payload) });
       router.push(`/projects/${project.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the project. Please try again.");
@@ -115,7 +140,17 @@ export default function ProjectsPage() {
               <div><label htmlFor="project-type" className="label">Type</label><select id="project-type" className="input mt-1" value={projectType} onChange={e => setProjectType(e.target.value)}>{projectTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
               <div><label htmlFor="project-name" className="label">Name</label><input id="project-name" autoFocus placeholder="e.g. Morrow House Singapore" required maxLength={255} className="input mt-1" value={name} onChange={e => setName(e.target.value)} /></div>
               {orgs.length > 0 && (
-                <div><label htmlFor="project-organization" className="label">Organization</label><select id="project-organization" className="input mt-1" value={orgId ?? ""} onChange={e => setOrgId(e.target.value ? Number(e.target.value) : null)}><option value="">Personal</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>
+                <div><label htmlFor="project-organization" className="label">Organization</label><select id="project-organization" className="input mt-1" value={orgId ?? ""} onChange={e => { setOrgId(e.target.value ? Number(e.target.value) : null); setStyleProfileId(null); setTemplateId(null); }}><option value="">Personal</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>
+              )}
+              {(globalTemplates.length > 0 || orgTemplates.length > 0) && (
+                <div><label htmlFor="project-template" className="label">Start from template</label><select id="project-template" className="input mt-1" value={templateId ?? ""} onChange={e => { const id = e.target.value ? Number(e.target.value) : null; setTemplateId(id); const t = [...orgTemplates, ...globalTemplates].find(x => x.id === id); if (t && projectTypes.some(pt => pt.value === t.project_type)) setProjectType(t.project_type); }}>
+                  <option value="">Blank project</option>
+                  {globalTemplates.length > 0 && <optgroup label="Built-in">{globalTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
+                  {orgTemplates.length > 0 && <optgroup label="Studio">{orgTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
+                </select></div>
+              )}
+              {styleProfiles.length > 0 && (
+                <div><label htmlFor="project-style" className="label">Deck style</label><select id="project-style" className="input mt-1" value={styleProfileId ?? ""} onChange={e => setStyleProfileId(e.target.value ? Number(e.target.value) : null)}><option value="">Default style</option>{styleProfiles.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
               )}
               {activeFields.includes("market") && <div><label htmlFor="project-market" className="label">Market</label><input id="project-market" placeholder="e.g. Singapore" className="input mt-1" value={market} onChange={e => setMarket(e.target.value)} /></div>}
               {activeFields.includes("client_name") && <div><label htmlFor="project-client" className="label">Client</label><input id="project-client" placeholder="Client or company name" className="input mt-1" value={client} onChange={e => setClient(e.target.value)} /></div>}

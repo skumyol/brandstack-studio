@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { TopNav } from "@/components/TopNav";
 import { StudioBrandingPreview } from "@/components/StudioBrandingPreview";
 import { OrganizationTeam } from "@/components/OrganizationTeam";
+import { StudioDefaults } from "@/components/StudioDefaults";
+import { AISettings } from "@/components/AISettings";
 
 type Branding = { primary_color: string; secondary_color: string; portal_welcome_message: string };
 type Organization = { id: number; name: string; slug: string; created_at: string; can_manage?: boolean; logo_url?: string } & Partial<Branding>;
@@ -203,6 +205,7 @@ export default function SettingsPage() {
         </section>
 
         {selectedOrganization && <OrganizationTeam key={selectedOrganization.id} orgId={selectedOrganization.id} name={selectedOrganization.name} />}
+        {selectedOrganization && <StudioDefaults key={`defaults:${selectedOrganization.id}`} orgId={selectedOrganization.id} orgName={selectedOrganization.name} canManage={selectedOrganization.can_manage !== false} />}
 
         <section aria-labelledby="provider-keys-title" className="mt-10 space-y-4">
           <h2 id="provider-keys-title" className="text-xl font-medium">Provider keys</h2>
@@ -242,6 +245,8 @@ export default function SettingsPage() {
             </form>
           ) : <button disabled={keysLoading || !!keysError} className="studio-button-secondary mt-4 text-sm" onClick={openKeyForm}>+ Add Provider Key</button>}
         </section>
+
+        <AISettings />
 
       </div>
     </main>

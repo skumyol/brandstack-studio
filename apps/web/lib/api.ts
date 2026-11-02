@@ -229,3 +229,66 @@ export type ExportJobOut = { id: number; project_id: number; export_type: string
 export async function listExportJobs(projectId: number): Promise<ExportJobOut[]> {
   return api<ExportJobOut[]>(`/projects/${projectId}/export-jobs`);
 }
+
+export type StyleProfilePayload = { name: string; font: string; accent: string; grid: string; margin: number };
+export type ProjectTemplatePayload = { name: string; project_type: string; workflow_steps: Record<string, unknown>[]; brief_template: Record<string, unknown> };
+
+export async function listStyleProfiles(orgId: number): Promise<StyleProfile[]> {
+  return api<StyleProfile[]>(`/organizations/${orgId}/styles`);
+}
+
+export async function createStyleProfile(orgId: number, payload: StyleProfilePayload): Promise<StyleProfile> {
+  return api<StyleProfile>(`/organizations/${orgId}/styles`, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export async function updateStyleProfile(styleId: number, payload: StyleProfilePayload): Promise<StyleProfile> {
+  return api<StyleProfile>(`/styles/${styleId}`, { method: "PATCH", body: JSON.stringify(payload) });
+}
+
+export async function deleteStyleProfile(styleId: number): Promise<void> {
+  await api(`/styles/${styleId}`, { method: "DELETE" });
+}
+
+export async function listOrgTemplates(orgId: number): Promise<ProjectTemplate[]> {
+  return api<ProjectTemplate[]>(`/organizations/${orgId}/templates`);
+}
+
+export async function listGlobalTemplates(): Promise<ProjectTemplate[]> {
+  return api<ProjectTemplate[]>("/templates");
+}
+
+export async function createProjectTemplate(orgId: number, payload: ProjectTemplatePayload): Promise<ProjectTemplate> {
+  return api<ProjectTemplate>(`/organizations/${orgId}/templates`, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export async function deleteProjectTemplate(templateId: number): Promise<void> {
+  await api(`/templates/${templateId}`, { method: "DELETE" });
+}
+
+export async function createProjectFromTemplate(payload: Record<string, unknown>): Promise<Project> {
+  return api<Project>("/projects/from-template", { method: "POST", body: JSON.stringify(payload) });
+}
+
+export async function updatePromptTemplate(id: number, payload: { name?: string; content?: string; is_active?: boolean }): Promise<PromptTemplateOut> {
+  return api<PromptTemplateOut>(`/prompt-templates/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
+}
+
+export type UsageStats = {
+  total_requests: number; total_input_tokens: number; total_output_tokens: number; total_cost_estimate: number;
+  by_provider: Record<string, { requests?: number; input_tokens?: number; output_tokens?: number; cost_estimate?: number }>;
+  by_model: Record<string, { requests?: number; input_tokens?: number; output_tokens?: number; cost_estimate?: number }>;
+  by_day: Record<string, { requests?: number; input_tokens?: number; output_tokens?: number; cost_estimate?: number }>;
+};
+
+export type UsageRecord = {
+  id: number; user_id: number; project_id: number | null; provider: string; model: string; agent: string;
+  workflow_step: string; input_tokens: number; output_tokens: number; cost_estimate: number; created_at: string;
+};
+
+export async function getUsageStats(days: number): Promise<UsageStats> {
+  return api<UsageStats>(`/usage?days=${days}`);
+}
+
+export async function listUsageRecords(limit: number = 25): Promise<UsageRecord[]> {
+  return api<UsageRecord[]>(`/usage/records?limit=${limit}`);
+}
