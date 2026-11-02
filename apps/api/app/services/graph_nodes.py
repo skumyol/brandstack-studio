@@ -162,7 +162,8 @@ async def chat_node(state: dict) -> dict:
         if supports_tools:
             for _ in range(MAX_TOOL_ITERATIONS):
                 result = await router.complete_with_tools(
-                    resolved_provider, resolved_model, tool_messages, TOOL_DEFINITIONS, temperature=temp
+                    resolved_provider, resolved_model, tool_messages, TOOL_DEFINITIONS, temperature=temp,
+                    usage={"project_id": state["project_id"], "agent": state["agent"], "workflow_step": state["workflow_step"]},
                 )
 
                 if not result["tool_calls"]:
@@ -350,6 +351,7 @@ async def _auto_extract_brief(db, user, project_id: int, provider: str, model: s
         provider, model, messages,
         temperature=0.2,
         response_format=response_format,
+        usage={"project_id": proj.id, "agent": "brief_extraction", "workflow_step": "intake"},
     )
 
     cleaned = raw.strip()
@@ -435,6 +437,7 @@ async def critique_node(state: dict) -> dict:
         critique_text = await ModelRouter(db, user).complete(
             resolved_provider, resolved_model, messages,
             temperature=get_temperature("critique"),
+            usage={"project_id": state["project_id"], "agent": "red_team_critic", "workflow_step": "critique"},
         )
 
         scores = parse_critique_scores(critique_text)
@@ -518,13 +521,25 @@ async def regenerate_node(state: dict) -> dict:
 
         full_response = []
         temp = get_temperature(state["workflow_step"])
-        async for chunk in ModelRouter(db, user).stream(
+        router = ModelRouter(db, user)
+        async for chunk in router.stream(
             resolved_provider, resolved_model, original_messages, temperature=temp
         ):
             full_response.append(chunk)
             writer({"type": "chunk", "text": chunk})
 
         complete_text = "".join(full_response)
+
+        try:
+            router.record_llm_usage(
+                resolved_provider, resolved_model, original_messages, complete_text,
+                project_id=state["project_id"],
+                agent=state["agent"],
+                workflow_step=state["workflow_step"],
+            )
+        except Exception as e:
+            log.warning(f"Usage recording failed: {e}")
+            db.rollback()
 
         # Update the assistant message in DB
         thread_id = state["thread_id"]
@@ -590,7 +605,8 @@ async def brainstorm_node(state: dict) -> dict:
 
         full_response = []
         temp = get_temperature("brainstorm")
-        async for chunk in ModelRouter(db, user).stream(
+        router = ModelRouter(db, user)
+        async for chunk in router.stream(
             resolved_provider, resolved_model, messages, temperature=temp
         ):
             full_response.append(chunk)
@@ -600,7 +616,7 @@ async def brainstorm_node(state: dict) -> dict:
 
         # Record usage
         try:
-            ModelRouter(db, user).record_llm_usage(
+            router.record_llm_usage(
                 resolved_provider, resolved_model, messages, complete_text,
                 project_id=state["project_id"],
                 agent="brainstorm",
@@ -678,7 +694,8 @@ async def multimodal_node(state: dict) -> dict:
 
         full_response = []
         temp = get_temperature(state["workflow_step"])
-        async for chunk in ModelRouter(db, user).stream_multimodal(
+        router = ModelRouter(db, user)
+        async for chunk in router.stream_multimodal(
             resolved_provider, resolved_model, messages, attachments, temperature=temp
         ):
             full_response.append(chunk)
@@ -696,7 +713,7 @@ async def multimodal_node(state: dict) -> dict:
 
         # Record usage
         try:
-            ModelRouter(db, user).record_llm_usage(
+            router.record_llm_usage(
                 resolved_provider, resolved_model, messages, complete_text,
                 project_id=state["project_id"],
                 agent=state["agent"],

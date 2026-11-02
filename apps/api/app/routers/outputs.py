@@ -151,7 +151,10 @@ async def critique_output(output_id: int, payload: CritiqueRequest = CritiqueReq
             provider = "mock"
             model = "mock-brandstack"
 
-    content = await ModelRouter(db, user).complete(provider, model, messages)
+    content = await ModelRouter(db, user).complete(
+        provider, model, messages,
+        usage={"project_id": row.project_id, "agent": "red_team_critic", "workflow_step": "critique"},
+    )
     scores = parse_critique_scores(content)
     validation_errors = validate_critique_scores(scores)
     critique = Critique(output_document_id=row.id, content_markdown=content, scores_json=json.dumps(scores))
@@ -250,5 +253,5 @@ async def ask_ai_on_text(
     available = list(router._get_all_keys().keys())
     provider, model = resolve_model("auto", "auto", "intake", available)
 
-    response = await router.complete(provider, model, messages, temperature=0.4)
+    response = await router.complete(provider, model, messages, temperature=0.4, usage={"agent": "ask_ai"})
     return AskAIOut(response=response)

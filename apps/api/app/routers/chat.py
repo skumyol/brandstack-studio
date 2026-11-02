@@ -126,20 +126,11 @@ async def chat(project_id: int, payload: ChatRequest, db: Session = Depends(get_
     messages = build_chat_prompt(project.name, project.project_type, brief, payload.agent, payload.workflow_step, payload.message, full_context=full_context, chat_history=ctx["chat_history"])
     temp = get_temperature(payload.workflow_step)
     router = ModelRouter(db, user)
-    response = await router.complete(payload.provider, payload.model, messages, temperature=temp)
-
-    # Record usage
-    try:
-        router.record_llm_usage(
-            payload.provider, payload.model, messages, response,
-            project_id=project.id,
-            agent=payload.agent,
-            workflow_step=payload.workflow_step,
-        )
-    except Exception as e:
-        import logging
-        logging.getLogger("brandstack").error(f"record_llm_usage failed: {e}", exc_info=True)
-        db.rollback()
+    # complete() bills the provider that actually answered.
+    response = await router.complete(
+        payload.provider, payload.model, messages, temperature=temp,
+        usage={"project_id": project.id, "agent": payload.agent, "workflow_step": payload.workflow_step},
+    )
 
     try:
         db.add(ChatMessage(project_id=project.id, user_id=user.id, role="assistant", content=response, provider=payload.provider, model=payload.model, agent=payload.agent, workflow_step=payload.workflow_step, thread_id=payload.thread_id))

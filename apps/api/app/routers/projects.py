@@ -225,6 +225,7 @@ async def generate_brief(
         provider, model, messages,
         temperature=0.2,
         response_format=response_format,
+        usage={"project_id": project.id, "agent": "brief_draft", "workflow_step": "intake"},
     )
 
     cleaned = raw.strip()

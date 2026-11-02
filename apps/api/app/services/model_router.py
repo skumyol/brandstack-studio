@@ -52,6 +52,30 @@ class ModelRouter:
     def __init__(self, db: Session, user: User):
         self.db = db
         self.user = user
+        # Provider/model that actually served the most recent call. Differs from
+        # the requested pair after a fallback, and is what usage is billed to.
+        self.last_provider: str | None = None
+        self.last_model: str | None = None
+
+    def _served_by(self, provider: str, model: str) -> None:
+        self.last_provider = provider
+        self.last_model = model
+
+    def _bill(self, messages: list[dict], response_text: str, usage: dict | None) -> None:
+        """Record usage for a completed non-streaming call; never raises."""
+        if not response_text or self.last_provider is None:
+            return
+        ctx = usage or {}
+        try:
+            self.record_llm_usage(
+                self.last_provider, self.last_model or "", messages, response_text,
+                project_id=ctx.get("project_id"),
+                agent=ctx.get("agent", ""),
+                workflow_step=ctx.get("workflow_step", ""),
+            )
+        except Exception as e:
+            log.warning(f"Usage recording failed: {e}")
+            self.db.rollback()
 
     def _get_key(self, provider: str) -> str | None:
         row = self.db.query(ProviderKey).filter(
@@ -67,10 +91,17 @@ class ModelRouter:
         ).all()
         return {row.provider: decrypt_secret(row.encrypted_api_key) for row in rows}
 
-    async def complete(self, provider: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None) -> str:
-        """Non-streaming completion. Uses a single HTTP request (stream=False) for speed."""
+    async def complete(self, provider: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None, usage: dict | None = None) -> str:
+        """Non-streaming completion. Uses a single HTTP request (stream=False) for speed.
+
+        Successful real-provider calls are billed to the provider that actually
+        answered. `usage` may carry project_id / agent / workflow_step context.
+        """
         if provider == "mock":
-            return "".join([c async for c in self._mock_stream(messages)])
+            self._served_by("mock", model)
+            content = "".join([c async for c in self._mock_stream(messages)])
+            self._bill(messages, content, usage)
+            return content
 
         all_keys = self._get_all_keys()
         providers_to_try = [provider]
@@ -92,7 +123,10 @@ class ModelRouter:
                 try:
                     async for chunk in self._retry_anthropic_stream(api_key, prov_model, messages, temperature=temperature, response_format=response_format):
                         chunks.append(chunk)
-                    return "".join(chunks)
+                    content = "".join(chunks)
+                    self._served_by(prov, prov_model)
+                    self._bill(messages, content, usage)
+                    return content
                 except ProviderError as e:
                     last_error_msg = str(e)
                     log.warning(f"Provider {prov} failed: {e}")
@@ -129,6 +163,8 @@ class ModelRouter:
                         continue
                     content = choices[0].get("message", {}).get("content", "") or ""
                     if content:
+                        self._served_by(prov, prov_model)
+                        self._bill(messages, content, usage)
                         return content
                     last_error_msg = "Empty content in response"
             except RateLimitError as e:
@@ -152,6 +188,7 @@ class ModelRouter:
         tools: list[dict],
         *,
         temperature: float = 0.4,
+        usage: dict | None = None,
     ) -> dict:
         """Non-streaming completion with tool calling support.
 
@@ -213,6 +250,9 @@ class ModelRouter:
                         "arguments": args,
                     })
 
+                self._served_by(provider, model)
+                billed_output = content + "".join(json.dumps(tc["arguments"]) for tc in parsed_tool_calls)
+                self._bill(messages, billed_output, usage)
                 return {"content": content, "tool_calls": parsed_tool_calls, "finish_reason": finish_reason}
 
         except Exception as e:
@@ -229,8 +269,14 @@ class ModelRouter:
         agent: str = "",
         workflow_step: str = "",
     ) -> None:
-        """Record token usage and cost estimate for an LLM call."""
+        """Record token usage and cost estimate for an LLM call.
+
+        If this router served a call after falling back, the fallback
+        provider/model is billed instead of the requested pair.
+        """
         from app.services.usage import record_usage, _count_tokens
+        if self.last_provider and provider not in ("hermes",):
+            provider, model = self.last_provider, self.last_model or model
         input_tokens = sum(_count_tokens(m.get("content", "")) for m in messages)
         output_tokens = _count_tokens(response_text)
         record_usage(
@@ -277,6 +323,7 @@ class ModelRouter:
         """Streaming completion with multimodal attachments (images/PDFs as base64).
         Builds OpenAI-compatible content arrays with image_url parts."""
         if provider == "mock":
+            self._served_by("mock", model)
             async for chunk in self._mock_stream(messages):
                 yield chunk
             return
@@ -296,6 +343,7 @@ class ModelRouter:
             prov_model = model if prov == provider else PROVIDER_DEFAULT_MODEL.get(prov, model)
             log.info(f"Trying multimodal provider {prov}/{prov_model} (attempt {prov_idx + 1}/{len(providers_to_try)})")
 
+            self._served_by(prov, prov_model)
             if prov_idx > 0:
                 yield f"\n\n--- Falling back to {prov} / {prov_model} ---\n\n"
 
@@ -342,6 +390,7 @@ class ModelRouter:
     async def stream(self, provider: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None) -> AsyncGenerator[str, None]:
         """Streaming completion with rotating retry across providers."""
         if provider == "mock":
+            self._served_by("mock", model)
             async for chunk in self._mock_stream(messages):
                 yield chunk
             return
@@ -363,6 +412,7 @@ class ModelRouter:
             prov_model = model if prov == provider else PROVIDER_DEFAULT_MODEL.get(prov, model)
             log.info(f"Trying provider {prov}/{prov_model} (attempt {prov_idx + 1}/{len(providers_to_try)})")
 
+            self._served_by(prov, prov_model)
             if prov_idx > 0:
                 yield f"\n\n--- Falling back to {prov} / {prov_model} ---\n\n"
 

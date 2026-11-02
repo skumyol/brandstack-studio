@@ -152,7 +152,7 @@ async def summarize_step(project: Project, step_key: str, db, user) -> str | Non
     log.info(f"Generating step summary for {step_key} using {provider}/{model}")
 
     try:
-        summary = await router.complete(provider, model, messages)
+        summary = await router.complete(provider, model, messages, usage={"project_id": project.id, "agent": "step_summary", "workflow_step": step_key})
     except Exception as e:
         log.error(f"Step summary generation failed: {e}")
         return None
