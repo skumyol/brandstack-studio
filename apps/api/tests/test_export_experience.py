@@ -96,3 +96,33 @@ def test_long_idml_decks_have_unique_objects_and_resolvable_story_references():
         for reference in roots['designmap.xml']:
             if 'src' in reference.attrib:assert reference.attrib['src'] in roots
         assert roots['designmap.xml'].find('Section').attrib['PageStart']=='page_1'
+
+
+EXPORT_FORMATS=['markdown','docx','pptx','idml','deck-json','indesign']
+
+
+def test_studio_exports_include_private_drafts_but_client_review_omits_them(client,auth_headers):
+    # Export scope decision: exports are a studio tool and include every output,
+    # private drafts too. Client review links only ever show shared work.
+    project=client.post('/projects',json={'name':'Morrow House'},headers=auth_headers).json()
+    outputs=f"/projects/{project['id']}/outputs"
+    shared=client.post(outputs,json={'title':'Shared direction','output_type':'positioning','content_markdown':'SHARED SENTINEL'},headers=auth_headers).json()
+    client.patch(f"/outputs/{shared['id']}/status",json={'status':'reviewed'},headers=auth_headers).raise_for_status()
+    client.post(outputs,json={'title':'Private draft','output_type':'positioning','content_markdown':'PRIVATE SENTINEL'},headers=auth_headers).raise_for_status()
+    exported=client.post(f"/projects/{project['id']}/exports/markdown",headers=auth_headers)
+    assert exported.status_code==200
+    assert 'SHARED SENTINEL' in exported.text and 'PRIVATE SENTINEL' in exported.text
+    access=client.post(f"/projects/{project['id']}/client-access",json={'role':'commenter'},headers=auth_headers).json()
+    review=client.get(f"/client/{access['token']}")
+    assert review.status_code==200
+    assert 'SHARED SENTINEL' in review.text and 'PRIVATE SENTINEL' not in review.text
+
+
+@pytest.mark.parametrize('format',EXPORT_FORMATS)
+def test_exports_require_studio_sign_in_not_a_client_review_token(client,auth_headers,format):
+    project=client.post('/projects',json={'name':'Morrow House'},headers=auth_headers).json()
+    access=client.post(f"/projects/{project['id']}/client-access",json={'role':'commenter'},headers=auth_headers).json()
+    url=f"/projects/{project['id']}/exports/{format}"
+    assert client.post(url).status_code==401
+    assert client.post(url,headers={'Authorization':f"Bearer {access['token']}"}).status_code==401
+    assert client.post(f"{url}?token={access['token']}").status_code==401
