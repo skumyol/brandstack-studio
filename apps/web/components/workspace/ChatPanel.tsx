@@ -67,6 +67,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   const [streaming, setStreaming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resumable, setResumable] = useState<string | null>(null);
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(null);
   const [guidance, setGuidance] = useState<{ step_key: string; label: string; suggestion: string; suggestions?: string[]; context?: { has_brief: boolean; outputs_for_step: number; chats_for_step: number; next_step: { step_key: string; label: string } | null } } | null>(null);
   const [showSearch, setShowSearch] = useState(false);
@@ -102,6 +103,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   const prependScroll = useRef<{ height: number; top: number } | null>(null);
   const scrollBox = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<(() => void) | null>(null);
+  const receivedChunksRef = useRef(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -306,6 +308,8 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
     setStreaming(true);
     try {
     setError(null);
+    setResumable(null);
+    receivedChunksRef.current = 0;
     setLastFailedMessage(null);
 
     // Intent classification: if agent is "auto", classify before sending
@@ -418,6 +422,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
       const decoder = new TextDecoder();
       let buffer = "";
       let currentEvent = "";
+      let streamDone = false;
 
       abortRef.current = () => {
         abortController.abort();
@@ -450,6 +455,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               const parsed = JSON.parse(data);
 
               if (currentEvent === "chunk" && parsed.text) {
+                receivedChunksRef.current += 1;
                 // Chunk event
                 setMessages(prev => {
                   const last = prev[prev.length - 1];
@@ -462,6 +468,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                   return prev;
                 });
               } else if (currentEvent === "done" && parsed.full_response !== undefined) {
+                streamDone = true;
                 // Commit the submitted attachments only after completion.
                 setUploads(prev => prev.filter(item => !uploads.includes(item)));
                 // Done event
@@ -582,10 +589,20 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
           }
         }
       }
+      if (!streamDone && isCurrent() && receivedChunksRef.current > 0) {
+        // Stream ended without a done event — treat as a dropped stream and offer resume.
+        setResumable(String(threadId));
+        setError("The response was cut off before it finished.");
+      }
     } catch (err: any) {
       if (!isCurrent()) return;
       if (err.name === "AbortError") {
         // User clicked Stop — keep partial content, no error
+        setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+      } else if (receivedChunksRef.current > 0) {
+        // Stream dropped mid-response — keep the partial reply and offer resume.
+        setResumable(String(threadId));
+        setError("The response was cut off before it finished.");
         setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
       } else {
         setError(err.message || "Failed to stream response");
@@ -612,16 +629,94 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
     } finally { if (isCurrent()) { sendingRef.current = false; setStreaming(false); } }
   }
 
-  async function saveLastAssistant() {
-    const last = [...messages].reverse().find(m => m.role === "assistant" && !m.streaming);
-    if (!last) return;
+  async function saveMessage(content: string) {
     setSaving(true);
     try {
-      await onSaveOutput(last.content);
+      await onSaveOutput(content);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the output. Try again.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function resumeStream() {
+    const threadId = resumable;
+    if (!threadId || streaming) return;
+    const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
+    setStreaming(true);
+    setError("");
+    const generation = ++sendRevision.current;
+    const isCurrent = () => generation === sendRevision.current;
+    const abortController = new AbortController();
+    abortRef.current = () => abortController.abort();
+    try {
+      const response = await fetch(`${API_BASE}/projects/${projectId}/chat/stream/resume?thread_id=${encodeURIComponent(threadId)}`, { credentials: "include", signal: abortController.signal });
+      if (!isCurrent()) return;
+      if (!response.ok) throw await responseError(response);
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("No response body");
+      abortRef.current = () => { abortController.abort(); reader.cancel(); };
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let currentEvent = "";
+      setMessages(prev => {
+        const last = prev[prev.length - 1];
+        return last?.role === "assistant" ? [...prev.slice(0, -1), { ...last, streaming: true }] : [...prev, { role: "assistant" as const, content: "", streaming: true }];
+      });
+      while (true) {
+        const { done, value } = await reader.read();
+        if (!isCurrent()) return;
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.trim()) { currentEvent = ""; continue; }
+          if (line.startsWith("event: ")) { currentEvent = line.slice(7).trim(); continue; }
+          if (line.startsWith("data: ")) {
+            try {
+              const parsed = JSON.parse(line.slice(6));
+              if (currentEvent === "chunk" && parsed.text) {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  return last?.role === "assistant" ? [...prev.slice(0, -1), { ...last, content: last.content + parsed.text, streaming: true }] : prev;
+                });
+              } else if (currentEvent === "done" && parsed.full_response !== undefined) {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  return last?.role === "assistant" ? [...prev.slice(0, -1), { ...last, content: parsed.full_response, streaming: false }] : prev;
+                });
+                setResumable(null);
+                if (parsed.brief_updated) window.dispatchEvent(new Event("brief_updated"));
+              } else if (currentEvent === "error" && parsed.error) {
+                setError(parsed.error);
+                setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+              } else if (currentEvent === "validation" || currentEvent === "critique") {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  return last?.role === "assistant" ? [...prev.slice(0, -1), { ...last, metadata: { ...last.metadata, [currentEvent]: parsed } }] : prev;
+                });
+              } else if (currentEvent === "regenerate") {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  return last?.role === "assistant" ? [...prev.slice(0, -1), { ...last, content: "", streaming: true, metadata: { ...last.metadata, regenerating: true } }] : prev;
+                });
+              }
+            } catch (e) { /* ignore parse errors */ }
+          }
+        }
+      }
+    } catch (err: any) {
+      if (!isCurrent()) return;
+      if (err.name !== "AbortError") setError(err.message || "Could not resume the response. Please try again.");
+      setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+    } finally {
+      if (isCurrent()) {
+        setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+        setStreaming(false);
+        abortRef.current = null;
+      }
     }
   }
 
@@ -939,8 +1034,35 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                 ))}
               </div>
             )}
-            {m.role === "assistant" && !m.streaming && m.content && idx === messages.length - 1 && (
-              <button className="mt-2 flex items-center gap-1 text-xs text-accent hover:underline" onClick={saveLastAssistant} disabled={saving || streaming}>
+            {m.role === "assistant" && m.streaming && m.metadata?.regenerating && (
+              <p className="mt-1.5 text-xs text-amber-600">Regenerating the response…</p>
+            )}
+            {m.role === "assistant" && m.metadata?.validation && (m.metadata.validation.errors.length > 0 || m.metadata.validation.warnings.length > 0 || m.metadata.validation.missing_sections.length > 0) && (
+              <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                <span className="font-medium">Needs attention</span>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  {m.metadata.validation.errors.map((item, i) => <li key={`e${i}`}>{item}</li>)}
+                  {m.metadata.validation.warnings.map((item, i) => <li key={`w${i}`}>{item}</li>)}
+                  {m.metadata.validation.missing_sections.map((item, i) => <li key={`m${i}`}>Missing section: {item.replace(/_/g, " ")}</li>)}
+                </ul>
+              </div>
+            )}
+            {m.role === "assistant" && m.metadata?.critique && (
+              <div className="mt-2">
+                {Object.keys(m.metadata.critique.scores || {}).length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {Object.entries(m.metadata.critique.scores).map(([key, val]) => (
+                      <span key={key} className={`rounded-full px-1.5 py-0.5 text-xs uppercase tracking-wider ${val === "Strong" ? "bg-emerald-100 text-emerald-700" : val === "Medium" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{key.replace(/_/g, " ")}: {val}</span>
+                    ))}
+                  </div>
+                )}
+                {m.metadata.critique.critique && (
+                  <details className="mt-1.5 text-xs"><summary className="cursor-pointer text-muted hover:text-ink">Self-critique notes</summary><pre className="mt-1 whitespace-pre-wrap font-sans leading-5 text-muted">{m.metadata.critique.critique}</pre></details>
+                )}
+              </div>
+            )}
+            {m.role === "assistant" && !m.streaming && m.content && (
+              <button className="mt-2 flex items-center gap-1 text-xs text-accent hover:underline" onClick={() => void saveMessage(m.content)} disabled={saving || streaming}>
                 <Save className="h-3 w-3" />
                 {saving ? "Saving…" : "Save as output"}
               </button>
@@ -951,6 +1073,14 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
           <div role="alert" className="rounded-lg bg-red-50 p-2.5 text-xs text-red-700">
             <div className="flex items-center gap-2">
               <span className="flex-1">{error}</span>
+              {resumable && !streaming && (
+                <button
+                  className="flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-xs text-paper hover:opacity-90 transition"
+                  onClick={() => void resumeStream()}
+                >
+                  <RotateCcw className="h-3 w-3" /> Resume
+                </button>
+              )}
               {lastFailedMessage && !streaming && (
                 <button
                   className="flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-xs text-white hover:bg-red-700 transition"
