@@ -203,3 +203,42 @@ export type BriefVersionOut = {
 export async function listBriefVersions(projectId: number): Promise<BriefVersionOut[]> {
   return api<BriefVersionOut[]>(`/projects/${projectId}/brief/versions`);
 }
+
+export type StyleProfilePayload = { name: string; font: string; accent: string; grid: string; margin: number };
+export type ProjectTemplatePayload = { name: string; project_type: string; workflow_steps: Record<string, unknown>[]; brief_template: Record<string, unknown> };
+
+export async function listStyleProfiles(orgId: number): Promise<StyleProfile[]> {
+  return api<StyleProfile[]>(`/organizations/${orgId}/styles`);
+}
+
+export async function createStyleProfile(orgId: number, payload: StyleProfilePayload): Promise<StyleProfile> {
+  return api<StyleProfile>(`/organizations/${orgId}/styles`, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export async function updateStyleProfile(styleId: number, payload: StyleProfilePayload): Promise<StyleProfile> {
+  return api<StyleProfile>(`/styles/${styleId}`, { method: "PATCH", body: JSON.stringify(payload) });
+}
+
+export async function deleteStyleProfile(styleId: number): Promise<void> {
+  await api(`/styles/${styleId}`, { method: "DELETE" });
+}
+
+export async function listOrgTemplates(orgId: number): Promise<ProjectTemplate[]> {
+  return api<ProjectTemplate[]>(`/organizations/${orgId}/templates`);
+}
+
+export async function listGlobalTemplates(): Promise<ProjectTemplate[]> {
+  return api<ProjectTemplate[]>("/templates");
+}
+
+export async function createProjectTemplate(orgId: number, payload: ProjectTemplatePayload): Promise<ProjectTemplate> {
+  return api<ProjectTemplate>(`/organizations/${orgId}/templates`, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export async function deleteProjectTemplate(templateId: number): Promise<void> {
+  await api(`/templates/${templateId}`, { method: "DELETE" });
+}
+
+export async function createProjectFromTemplate(payload: Record<string, unknown>): Promise<Project> {
+  return api<Project>("/projects/from-template", { method: "POST", body: JSON.stringify(payload) });
+}
