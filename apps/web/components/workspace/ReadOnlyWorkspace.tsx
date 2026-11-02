@@ -6,10 +6,11 @@ import { api, ChatMessageOut, ChatThread, OutputDocument, Project, SourceMateria
 import { TopNav } from "@/components/TopNav";
 import { MarkdownText } from "./MarkdownText";
 import { ClientFeedbackPanel } from "./ClientFeedbackPanel";
+import { DecisionLogPanel } from "./DecisionLogPanel";
 
 const statusLabels:Record<string,string>={draft:'Draft',reviewed:'In review',approved:'Approved',rejected:'Changes requested',used_in_deck:'In deck',active:'Current',blocked:'Upcoming',completed:'Complete',skipped:'Skipped',not_started:'Ready'};
 const ignoreCount=(_count:number|null)=>{};
-type View='directions'|'brief'|'conversations'|'feedback'|'sources';
+type View='directions'|'brief'|'conversations'|'feedback'|'sources'|'decisions';
 function useReadingData<T>(path:string,enabled:boolean,revision:number){
  const [data,setData]=useState<T|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
  useEffect(()=>{if(!enabled)return;let cancelled=false;setLoading(true);setError('');
@@ -40,13 +41,14 @@ export function ReadOnlyWorkspace({project,outputs,steps,onRefresh,error}:{proje
   <div className="grid items-start gap-8 lg:grid-cols-[220px_minmax(0,1fr)]">
    <aside aria-label="Project progress" className="hidden rounded-lg border border-line bg-white p-5 lg:sticky lg:top-6 lg:block"><h2 className="label mb-5">The process</h2><ReadingProgress steps={steps}/></aside>
    <details className="rounded-lg border border-line bg-white p-4 lg:hidden"><summary className="min-h-11 cursor-pointer text-sm font-medium">Project progress / {steps.filter(step=>step.status==='completed').length} of {steps.length} steps complete</summary><div className="pt-4"><ReadingProgress steps={steps}/></div></details>
-   <section className="min-w-0"><div className="mb-6 flex flex-wrap gap-1 border-b border-line pb-3" aria-label="Read the project">{([['directions','Saved directions'],['brief','Project brief'],['conversations','Conversations'],['feedback','Client feedback'],['sources','Source materials']] as const).map(([key,label])=><button key={key} aria-pressed={view===key} className={`min-h-11 rounded-md px-3 text-sm ${view===key?'bg-ink text-paper':'text-muted hover:bg-white'}`} onClick={()=>setView(key)}>{label}</button>)}</div>
+   <section className="min-w-0"><div className="mb-6 flex flex-wrap gap-1 border-b border-line pb-3" aria-label="Read the project">{([['directions','Saved directions'],['brief','Project brief'],['conversations','Conversations'],['feedback','Client feedback'],['sources','Source materials'],['decisions','Decisions']] as const).map(([key,label])=><button key={key} aria-pressed={view===key} className={`min-h-11 rounded-md px-3 text-sm ${view===key?'bg-ink text-paper':'text-muted hover:bg-white'}`} onClick={()=>setView(key)}>{label}</button>)}</div>
     {view==='directions'&&<div className="space-y-5">{outputs.map(output=><article key={output.id} className="rounded-lg border border-line bg-white p-5 sm:p-8"><p className="label mb-4">{output.output_type.replace(/_/g,' ')} / {statusLabels[output.status]||output.status}</p><h2 id={`reader-output-${output.id}`} tabIndex={-1} className="mb-6 scroll-mt-6 text-2xl font-medium">{output.title}</h2><MarkdownText content={output.content_markdown} className="client-prose text-base"/></article>)}{!outputs.length&&<EmptyReading title="The thinking is taking shape." text="Saved directions will appear here as the studio develops the work."/>}</div>}
     {view==='feedback'&&<ClientFeedbackPanel readOnly projectId={project.id} revision={revision} outputs={outputs} onCountChange={ignoreCount} onOpenOutput={openOutput}/>}
     {['brief','conversations','sources'].includes(view)&&<>{selected.loading&&<p role="status" className="mb-5 text-sm text-muted">Loading {view==='brief'?'the brief':view}…</p>}{selected.error&&<p role="alert" className="mb-5 rounded-md bg-red-50 p-4 text-sm text-red-700">{selected.error} <button className="min-h-11 underline" onClick={()=>setRevision(value=>value+1)}>Retry {view}</button></p>}</>}
     {view==='brief'&&brief.data&&<article className="rounded-lg border border-line bg-white p-5 sm:p-8"><h2 className="display-title mb-6 text-3xl">The project brief.</h2>{brief.data.content_markdown?<MarkdownText content={brief.data.content_markdown} className="client-prose text-base"/>:<p className="text-sm text-muted">The studio has not added a brief yet.</p>}</article>}
     {view==='conversations'&&threads.data&&<div className="space-y-3">{threads.data.map(thread=><ReadingConversation key={thread.id} projectId={project.id} thread={thread}/>)}{!threads.data.length&&<EmptyReading title="The conversation starts here." text="Studio conversations will appear as the team develops the project."/>}</div>}
     {view==='sources'&&sources.data&&<div className="space-y-3">{sources.data.map(source=><article key={source.id} className="rounded-lg border border-line bg-white p-5"><h2 className="text-lg font-medium">{source.title}</h2><p className="mt-2 text-xs text-muted">{source.mime_type||source.source_type}</p>{source.content&&<p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6">{source.content}</p>}{source.file_path&&<a className="studio-button-secondary mt-4" href={`${process.env.NEXT_PUBLIC_API_BASE_URL||'/api'}/source-materials/${source.id}/download`}><Download size={16} aria-hidden="true"/>Download source</a>}</article>)}{!sources.data.length&&<EmptyReading title="References will live here." text="Source files shared by the studio will appear in this view."/>}</div>}
+    {view==='decisions'&&<div className="rounded-lg border border-line bg-white p-5 sm:p-8"><DecisionLogPanel projectId={project.id} outputs={outputs} readOnly /></div>}
    </section>
   </div>
  </div></main>;
