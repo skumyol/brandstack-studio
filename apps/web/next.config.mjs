@@ -7,7 +7,7 @@ const nextConfig = {
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${backendUrl}/:path*` }];
   },
-  experimental: { useTypeScriptCli: true },
+  experimental: { useTypeScriptCli: true, proxyTimeout: 330_000 },
   turbopack: {
     resolveAlias: {
       "@": path.resolve(process.cwd()),

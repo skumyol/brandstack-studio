@@ -28,6 +28,8 @@ Dashboard features:
 - Progress bars per project
 - Filters by status and project type
 
+Organizations can upload or remove a studio logo and preview portal colors and welcome text in Settings. SVG, PNG, JPEG, WebP, and GIF logos are supported up to 2 MB. Logo uploads apply immediately; colors and welcome text use **Save branding**.
+
 Organizations can define:
 - **Style profiles** — per-org visual style (font, accent color, grid, margin) used in deck exports
 - **Project templates** — reusable workflow steps and brief templates for new projects
@@ -35,10 +37,10 @@ Organizations can define:
 ## 4. Project Workspace
 
 The workspace includes:
-- **Workflow sidebar** — 16-step workflow with status tracking (not_started, active, blocked, completed). Steps can be reordered, added, or removed. Completing a step auto-generates an AI summary.
+- **Workflow sidebar** — 16-step workflow with status tracking (not_started, active, blocked, completed). Steps can be reordered, added, or removed. Completing a step auto-generates a private draft summary for studio review.
 - **Project brief editor** — structured field-based brief with markdown view. Supports version history with restore.
 - **AI chat panel** — streaming chat with agent/model/provider selectors, tool call indicators, guided onboarding for new projects
-- **Output library** — saved outputs with versioning, approval workflow, critique modes, inline editing
+- **Output library** — saved outputs with versioning, approval workflow, critique modes, inline editing, and a client-feedback inbox
 - **Deck preview** — visual slide editor with inline editing, drag-reorder, bullet management
 - **Source materials** — file uploads (images, PDFs) with metadata
 - **Export actions** — Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, PPTX
@@ -63,6 +65,8 @@ Chat runs through the **LangGraph workflow graph**: retrieve context → save us
 Users can select from 10 agent personas or use **Auto (Intent)** mode:
 - **Auto (Intent)** — classifies the user's message via keyword matching (fast) with LLM fallback, then auto-selects the best agent + workflow step
 - **Hermes** — generalist agent with web search, file reading, vision, and cross-project memory. Available when `HERMES_ENABLED=true`. Mid-chat escalation: switch from a specialist to Hermes when the request needs tools or open-ended reasoning.
+
+New accounts without saved provider keys show an explicit **Preview mode** notice. Auto uses clearly labeled example responses until a provider is configured. Provider settings opens in a separate tab so the current composer draft stays open; returning refreshes connection state. Failed connection checks have a retry and do not falsely claim preview mode. Stream metadata identifies sample responses even if the connection check is still loading.
 
 ### 5c. Model Selection
 
@@ -134,7 +138,7 @@ User exports:
 - **Markdown** — raw markdown bundle
 - **DOCX** — Word document with project name and all outputs
 - **Deck JSON** — structured deck data for the visual editor
-- **InDesign `.idjs`** — ExtendScript for InDesign deck skeleton
+- **InDesign `.idjs`** — UXP script for an editable InDesign deck
 - **IDML** — InDesign Markup Language for direct import
 - **PPTX** — PowerPoint presentation with visual style (font, accent color from style profile)
 
@@ -147,7 +151,9 @@ Outputs go through an approval process:
 2. **Reviewed** → approver approves or rejects (with comments)
 3. **Approved** or **Rejected**
 
-All approval actions are tracked via `ApprovalRecord` with user, timestamp, and comments.
+All approval actions are tracked via `ApprovalRecord` with user, timestamp, and comments. Signed client decisions identify the client signer separately from studio reviewers.
+
+Submitting a draft makes it visible through existing client review links. The sharing dialog lists exactly which outputs are visible. Drafts and automatically generated workflow summaries stay private. Saving changed content or titles on reviewed/approved/deck outputs returns the output to a private draft; the studio must submit the revision again. Saving unchanged text preserves the existing approval. A presenter explicitly applying a revision in a live room shares it for review and clears any earlier approval.
 
 ## 10. Client Workspace
 
@@ -155,4 +161,6 @@ Project owners can generate token-based client access links:
 - **Viewer** — read-only access to reviewed/approved outputs
 - **Commenter** — can submit feedback on individual outputs or general feedback
 
-Clients access via `/client/{token}` — no login required. Links can have expiration dates. Feedback is stored as `FeedbackItem` records linked to the project.
+Clients access via `/client/{token}` — no login required. Links can have expiration dates. Feedback is stored as `FeedbackItem` records linked to the project. Comments use the feedback endpoint; approvals and change requests use signed-decision endpoints. Empty comments and comments on withdrawn drafts are rejected.
+
+The studio's **Client feedback** view shows comments and decisions with output context, stakeholder, date, and follow-up status. New comments and decisions refresh through the existing SSE connection. The studio can mark feedback addressed or reopen it; this preserves the original client message. The inbox supports failure recovery, manual refresh, and filtering by items to address, addressed items, or all feedback.

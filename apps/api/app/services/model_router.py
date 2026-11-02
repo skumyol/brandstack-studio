@@ -472,32 +472,33 @@ class ModelRouter:
     async def _mock_stream(self, messages: list[dict]) -> AsyncGenerator[str, None]:
         """Mock streaming that yields word by word."""
         task = messages[-1]["content"] if messages else ""
-        mock_response = f"""## Assumptions
+        mock_response = f"""## Example response
 
-- This is a mock response for local development.
-- Add a real provider API key in Settings for live AI output.
+This sample shows how a direction can take shape in the studio. Connect an AI provider in Settings for responses developed from your brief and references.
 
-## Strategic Reading
+## A direction to explore
 
-The project should move through BrandStack's workflow: clarify the brief, identify the strategic tension, generate structured options, critique, revise, and then export.
+**A place you come to know.**
 
-## Draft Output
+Build the brand around the details that make an encounter personal: people with a point of view, knowledge rooted in the neighbourhood, and small acts of care that earn a return visit.
 
-1. Define the project truth.
-2. Identify the audience motivation.
-3. Translate context into a specific brand opportunity.
-4. Avoid generic luxury language.
-5. Save this output and run Red Team Critique before using it in a client deck.
+## Make the idea credible
 
-## Received Task
+1. Identify a specific audience tension the brand can resolve.
+2. Find a local truth competitors cannot easily borrow.
+3. Translate the promise into one observable experience.
+4. Test the direction against the brief before refining the language.
+
+## Your starting question
 
 ```text
 {task[:1000]}
 ```
 
-## Next Step
+## Continue the work
 
-Save this as an output or switch to a real model provider.
+Use this as an example of structure. Connect your preferred provider to explore directions for this project, then save and review the thinking worth developing.
+
 """
         words = mock_response.split(" ")
         for i, word in enumerate(words):

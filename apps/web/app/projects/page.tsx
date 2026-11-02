@@ -1,7 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { api, Project, Organization, DashboardStats, ProjectSummary } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import { api, ApiError, Project, Organization, DashboardStats } from "@/lib/api";
+import { ArrowRight, Search, Plus, FolderOpen, X } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
 
 const projectTypes = [
@@ -23,9 +25,14 @@ function timeAgo(iso: string | null): string {
 }
 
 export default function ProjectsPage() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [name, setName] = useState("New Hotel Brand");
+  const [name, setName] = useState("");
   const [projectType, setProjectType] = useState("hotel");
   const [market, setMarket] = useState("");
   const [client, setClient] = useState("");
@@ -35,139 +42,114 @@ export default function ProjectsPage() {
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [orgId, setOrgId] = useState<number | null>(null);
   const [filterType, setFilterType] = useState<string>("all");
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [sortBy, setSortBy] = useState<"activity" | "progress" | "name">("activity");
 
-  async function load() {
-    const [p, s] = await Promise.all([
-      api<Project[]>("/projects"),
-      api<DashboardStats>("/projects/dashboard/stats").catch(() => null),
-    ]);
-    setProjects(p);
-    setStats(s);
-    try { setOrgs(await api<Organization[]>("/organizations")); } catch {}
-  }
-  useEffect(() => { load().catch(err => setError(err.message)); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError("");
+    api<Project[]>("/projects").then(p => {
+      if (!cancelled) setProjects(p);
+    }).catch(err => {
+      if (cancelled) return;
+      setError(err.message);
+      if (err instanceof ApiError && err.status === 401) router.replace("/login");
+    }).finally(() => { if (!cancelled) setLoading(false); });
+    api<DashboardStats>("/projects/dashboard/stats").then(s => {
+      if (!cancelled) setStats(s);
+    }).catch(() => { if (!cancelled) setStats(null); });
+    api<Organization[]>("/organizations").then(o => {
+      if (!cancelled) setOrgs(o);
+    }).catch(() => { if (!cancelled) setOrgs([]); });
+    return () => { cancelled = true; };
+  }, [loadAttempt, router]);
 
   async function createProject(e: React.FormEvent) {
     e.preventDefault();
-    const project = await api<Project>("/projects", { method: "POST", body: JSON.stringify({ name, project_type: projectType, market, client_name: client, operator_name: operatorName, stage: "strategy", org_id: orgId }) });
-    window.location.href = `/projects/${project.id}`;
+    if (creatingRef.current) return;
+    setError("");
+    if (!name.trim()) { setError("Enter a project name."); return; }
+    creatingRef.current = true;
+    setCreating(true);
+    try {
+      const project = await api<Project>("/projects", { method: "POST", body: JSON.stringify({ name: name.trim(), project_type: projectType, market, client_name: client, operator_name: activeFields.includes("operator_name") ? operatorName : "", stage: "strategy", org_id: orgId }) });
+      router.push(`/projects/${project.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the project. Please try again.");
+      creatingRef.current = false;
+      setCreating(false);
+    }
   }
 
   const activeFields = projectTypes.find(t => t.value === projectType)?.fields || [];
 
-  const summaries = stats?.projects || [];
-  const filtered = summaries.filter(s => filterType === "all" || s.project_type === filterType);
+  const summaries = projects.map(p => ({ ...p, summary: stats?.projects.find(s => s.id === p.id) }));
+  const filtered = summaries.filter(s => (filterType === "all" || s.project_type === filterType) && `${s.name} ${s.client_name} ${s.market}`.toLowerCase().includes(query.trim().toLowerCase()));
   const sorted = [...filtered].sort((a, b) => {
-    if (sortBy === "progress") return b.progress_pct - a.progress_pct;
+    if (sortBy === "progress") return (b.summary?.progress_pct ?? -1) - (a.summary?.progress_pct ?? -1);
     if (sortBy === "name") return a.name.localeCompare(b.name);
-    return (b.last_activity || "").localeCompare(a.last_activity || "");
+    return (b.summary?.last_activity || "").localeCompare(a.summary?.last_activity || "");
   });
 
   return (
     <main className="flex min-h-screen flex-col">
       <TopNav />
-      <div className="mx-auto w-full max-w-5xl flex-1 p-6">
-        <div className="mb-4 flex items-center justify-between">
-          <h1 className="text-xl font-semibold">Projects</h1>
-          <button className="studio-button text-sm" onClick={() => setShowForm(!showForm)}>{showForm ? "Cancel" : "+ New Project"}</button>
+      <div className="page-container flex-1">
+        <div className="mb-10 flex flex-wrap items-end justify-between gap-6">
+          <div><p className="label mb-4">Your studio / Projects</p><h1 className="display-title text-5xl sm:text-6xl">Good brands start here.</h1><p className="mt-4 text-sm leading-6 text-muted">A place for every brief. A clear path from strategy to handover.</p></div>
+          <button className={showForm ? "studio-button-secondary" : "studio-button"} aria-label={showForm ? "Cancel" : "+ New Project"} aria-expanded={showForm} aria-controls="new-project-form" disabled={creating} onClick={() => { setShowForm(!showForm); setError(""); }}>{showForm ? <><X size={16} aria-hidden="true" />Cancel</> : <><span aria-hidden="true">+</span><span>New Project</span></>}</button>
         </div>
 
-        {error && <p className="mb-4 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+        {error && <div role="alert" className="mb-4 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}{!showForm && <button className="ml-3 underline" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Retry</button>}</div>}
 
-        {stats && (
-          <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="studio-card p-3">
-              <div className="text-[10px] uppercase tracking-wider text-muted">Projects</div>
-              <div className="mt-1 text-2xl font-semibold">{stats.total_projects}</div>
-            </div>
-            <div className="studio-card p-3">
-              <div className="text-[10px] uppercase tracking-wider text-muted">Outputs</div>
-              <div className="mt-1 text-2xl font-semibold">{stats.total_outputs}</div>
-            </div>
-            <div className="studio-card p-3">
-              <div className="text-[10px] uppercase tracking-wider text-muted">Messages</div>
-              <div className="mt-1 text-2xl font-semibold">{stats.total_messages}</div>
-            </div>
-            <div className="studio-card p-3">
-              <div className="text-[10px] uppercase tracking-wider text-muted">Critiques</div>
-              <div className="mt-1 text-2xl font-semibold">{stats.total_critiques}</div>
-            </div>
-          </div>
-        )}
+        {!loading && !error && <dl className="mb-10 grid grid-cols-2 gap-y-6 border-y border-line py-6 sm:grid-cols-4">
+          {[{ label: "Projects in the studio", value: projects.length }, { label: "Saved outputs", value: stats?.total_outputs }, { label: "Conversations", value: stats?.total_messages }, { label: "Critiques", value: stats?.total_critiques }].map(item => <div key={item.label} className="border-l border-line pl-5 first:border-l-0 first:pl-0 sm:pl-8"><dt className="text-xs text-muted">{item.label}</dt><dd className="mt-2 text-3xl font-medium tabular-nums">{item.value ?? "—"}</dd></div>)}
+        </dl>}
 
         {showForm && (
-          <form className="studio-card mb-4 p-4" onSubmit={createProject}>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div><label className="label">Type</label><select className="input mt-1" value={projectType} onChange={e => setProjectType(e.target.value)}>{projectTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
-              <div><label className="label">Name</label><input className="input mt-1" value={name} onChange={e => setName(e.target.value)} /></div>
+          <form id="new-project-form" className="studio-card mb-8 p-6 sm:p-8" onSubmit={createProject}>
+            <div className="mb-6"><p className="label mb-2">A new beginning</p><h2 className="text-xl font-medium">Set the scene.</h2><p className="mt-2 text-sm text-muted">Start with a name. You can develop the brief inside your workspace.</p></div>
+            <fieldset disabled={creating} className="grid gap-5 sm:grid-cols-2">
+              <div><label htmlFor="project-type" className="label">Type</label><select id="project-type" className="input mt-1" value={projectType} onChange={e => setProjectType(e.target.value)}>{projectTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
+              <div><label htmlFor="project-name" className="label">Name</label><input id="project-name" autoFocus placeholder="e.g. Morrow House Singapore" required maxLength={255} className="input mt-1" value={name} onChange={e => setName(e.target.value)} /></div>
               {orgs.length > 0 && (
-                <div><label className="label">Organization</label><select className="input mt-1" value={orgId ?? ""} onChange={e => setOrgId(e.target.value ? Number(e.target.value) : null)}><option value="">Personal</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>
+                <div><label htmlFor="project-organization" className="label">Organization</label><select id="project-organization" className="input mt-1" value={orgId ?? ""} onChange={e => setOrgId(e.target.value ? Number(e.target.value) : null)}><option value="">Personal</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></div>
               )}
-              {activeFields.includes("market") && <div><label className="label">Market</label><input className="input mt-1" value={market} onChange={e => setMarket(e.target.value)} /></div>}
-              {activeFields.includes("client_name") && <div><label className="label">Client</label><input className="input mt-1" value={client} onChange={e => setClient(e.target.value)} /></div>}
-              {activeFields.includes("operator_name") && <div><label className="label">Operator</label><input className="input mt-1" value={operatorName} onChange={e => setOperatorName(e.target.value)} /></div>}
-            </div>
-            <button className="studio-button mt-3 text-sm" type="submit">Create</button>
+              {activeFields.includes("market") && <div><label htmlFor="project-market" className="label">Market</label><input id="project-market" placeholder="e.g. Singapore" className="input mt-1" value={market} onChange={e => setMarket(e.target.value)} /></div>}
+              {activeFields.includes("client_name") && <div><label htmlFor="project-client" className="label">Client</label><input id="project-client" placeholder="Client or company name" className="input mt-1" value={client} onChange={e => setClient(e.target.value)} /></div>}
+              {activeFields.includes("operator_name") && <div><label htmlFor="project-operator" className="label">Operator</label><input id="project-operator" className="input mt-1" value={operatorName} onChange={e => setOperatorName(e.target.value)} /></div>}
+            </fieldset>
+            <button disabled={creating} className="studio-button mt-6 text-sm" type="submit">{creating ? "Creating…" : "Create"}</button>
           </form>
         )}
 
-        {sorted.length > 0 && (
-          <div className="mb-3 flex items-center gap-2 text-xs">
-            <select className="input flex-1 text-xs" value={filterType} onChange={e => setFilterType(e.target.value)}>
-              <option value="all">All Types</option>
-              <option value="hotel">Hotel</option>
-              <option value="retail">Retail</option>
-              <option value="place">Place</option>
+        <div className="mb-5 flex items-center justify-between gap-4"><h2 className="text-lg font-medium">Project collection <span className="ml-2 text-sm font-normal text-muted">{loading ? "" : String(projects.length).padStart(2, "0")}</span></h2><span className="hidden text-xs text-muted sm:block">Brief. Explore. Define. Deliver.</span></div>
+        {projects.length > 0 && (
+          <div className="mb-5 flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[180px] flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-3.5 text-muted" aria-hidden="true" /><input ref={searchRef} aria-label="Search projects" type="search" className="input pl-10" placeholder="Search projects, clients, markets…" value={query} onChange={e => setQuery(e.target.value)} /></div>
+            <select aria-label="Filter projects by type" className="input w-auto flex-1 sm:flex-none" value={filterType} onChange={e => setFilterType(e.target.value)}>
+              <option value="all">All Types</option><option value="hotel">Hotel</option><option value="retail">Retail</option><option value="place">Place</option>
             </select>
-            <select className="input flex-1 text-xs" value={sortBy} onChange={e => setSortBy(e.target.value as any)}>
-              <option value="activity">Sort: Recent Activity</option>
-              <option value="progress">Sort: Progress</option>
-              <option value="name">Sort: Name</option>
+            <select aria-label="Sort projects" className="input w-auto flex-1 sm:flex-none" value={sortBy} onChange={e => setSortBy(e.target.value as typeof sortBy)}>
+              <option value="activity">Sort: Recent Activity</option><option value="progress">Sort: Progress</option><option value="name">Sort: Name</option>
             </select>
           </div>
         )}
-
-        <div className="grid gap-2">
+        <div className="grid gap-3" aria-busy={loading}>
+          {loading && <div role="status" className="space-y-3"><span className="sr-only">Loading projects…</span>{[0,1,2].map(i => <div key={i} className="h-32 animate-pulse rounded-lg border border-line bg-stonepanel/60" />)}</div>}
           {sorted.map(p => (
-            <Link key={p.id} href={`/projects/${p.id}`} className="studio-card block p-3 hover:bg-white/85">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="font-medium">{p.name}</div>
-                  <div className="mt-0.5 text-xs text-muted">
-                    {p.project_type} · {p.market || "No market"} · {p.client_name || "No client"}
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  <div className="text-xs text-muted">{timeAgo(p.last_activity)}</div>
-                  {p.active_step && <div className="mt-0.5 text-[10px] text-accent">{p.active_step}</div>}
-                </div>
-              </div>
-              <div className="mt-2 flex items-center gap-2">
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stonepanel">
-                  <div
-                    className="h-full rounded-full bg-accent transition-all"
-                    style={{ width: `${p.progress_pct}%` }}
-                  />
-                </div>
-                <span className="text-[10px] tabular-nums text-muted">
-                  {p.completed_steps}/{p.total_steps} · {p.progress_pct}%
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center gap-3 text-[10px] text-muted">
-                <span>{p.output_count} outputs</span>
-                <span>{p.message_count} messages</span>
-                <span className="rounded-full bg-stonepanel/60 px-1.5 py-0.5">{p.stage}</span>
-              </div>
+            <Link key={p.id} href={`/projects/${p.id}`} className="project-row group">
+              <div className="min-w-0"><div className="mb-2 flex items-center gap-3 text-xs text-muted"><span className="capitalize">{p.project_type} branding</span><span aria-hidden="true">/</span><span className="capitalize">{p.stage.replace(/_/g, " ")}</span></div><h3 className="break-words text-xl font-medium tracking-tight">{p.name}</h3><p className="mt-2 truncate text-sm text-muted">{[p.client_name, p.market].filter(Boolean).join(" · ") || "Ready for your brief"}</p></div>
+              <div className="text-sm"><p className="text-xs text-muted">Current focus</p><p className="mt-2 font-medium capitalize">{p.summary?.active_step?.replace(/_/g, " ") || "Project brief"}</p><p className="mt-1 text-xs text-muted">{p.summary ? `${p.summary.output_count} outputs · ${timeAgo(p.summary.last_activity)}` : "Open workspace"}</p></div>
+              <div>{p.summary ? <><div className="mb-2 flex justify-between text-xs"><span className="text-muted">{p.summary.completed_steps}/{p.summary.total_steps} steps</span><span className="font-medium tabular-nums">{Math.round(p.summary.progress_pct)}%</span></div><div role="progressbar" aria-label={`${p.name} progress`} aria-valuenow={p.summary.progress_pct} aria-valuemin={0} aria-valuemax={100} className="h-1.5 overflow-hidden rounded-full bg-stonepanel"><div className="h-full rounded-full bg-accent" style={{width: `${Math.max(0, Math.min(100, p.summary.progress_pct))}%`}} /></div></> : <span className="text-xs text-muted">Progress unavailable</span>}</div>
+              <ArrowRight size={20} aria-hidden="true" className="project-arrow hidden text-accent transition-transform lg:block" />
             </Link>
           ))}
-          {sorted.length === 0 && projects.length === 0 && (
-            <p className="text-sm text-muted">No projects yet. Click &quot;New Project&quot; to get started.</p>
-          )}
-          {sorted.length === 0 && projects.length > 0 && (
-            <p className="text-sm text-muted">No projects match this filter.</p>
-          )}
+          {!loading && !error && sorted.length === 0 && <div className="rounded-lg border border-dashed border-line px-6 py-16 text-center"><FolderOpen size={32} strokeWidth={1.25} className="mx-auto mb-5 text-accent" aria-hidden="true" /><h3 className="display-title text-3xl">{projects.length ? "A little too specific?" : "Your next brand starts with a brief."}</h3><p className="mt-3 text-sm text-muted">{projects.length ? "No projects match this filter." : 'No projects yet. Click "New Project" to get started.'}</p><button className="studio-button-secondary mt-6" onClick={() => { if (projects.length) { setQuery(""); setFilterType("all"); searchRef.current?.focus(); } else setShowForm(true); }}>{projects.length ? "Clear filters" : "Start a project"}</button></div>}
         </div>
+        <p className="mt-10 border-t border-line pt-5 text-xs text-muted">BrandStack Studio <span className="mx-2">/</span> Thoughtfully built for the work behind the brand.</p>
       </div>
     </main>
   );

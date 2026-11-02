@@ -3,7 +3,8 @@ import { useEffect, useState, useRef } from "react";
 import { api } from "@/lib/api";
 
 type Slide = {
-  slide_type: string;
+  slide_type?: string;
+  type?: string;
   title: string;
   subtitle?: string;
   body?: string;
@@ -20,6 +21,11 @@ type DeckJSON = {
 };
 
 export function DeckPreview({ projectId }: { projectId: number }) {
+  const [error, setError] = useState("");
+  const [confirmClose, setConfirmClose] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const pending = useRef(false);
   const [deck, setDeck] = useState<DeckJSON | null>(null);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -28,7 +34,24 @@ export function DeckPreview({ projectId }: { projectId: number }) {
   const [dirty, setDirty] = useState(false);
   const dragOverIndex = useRef<number | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    const element = dialogRef.current;
+    const scroll = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    element?.showModal();
+    return () => { element?.close(); document.body.style.overflow = scroll; triggerRef.current?.focus(); };
+  }, [open]);
+  function closePreview() {
+    if (dirty) setConfirmClose(true);
+    else setOpen(false);
+  }
+
   async function loadDeck() {
+    if (pending.current) return;
+    pending.current = true;
+    setError("");
+    setConfirmClose(false);
     setLoading(true);
     try {
       const d = await api<DeckJSON>(`/projects/${projectId}/exports/deck-json`, { method: "POST" });
@@ -36,9 +59,8 @@ export function DeckPreview({ projectId }: { projectId: number }) {
       setOpen(true);
       setDirty(false);
     } catch (e) {
-      setDeck(null);
-    }
-    setLoading(false);
+      setError(e instanceof Error ? e.message : "Could not load the deck. Please try again.");
+    } finally { pending.current = false; setLoading(false); }
   }
 
   function updateSlide(index: number, field: keyof Slide, value: any) {
@@ -111,46 +133,50 @@ export function DeckPreview({ projectId }: { projectId: number }) {
     const a = document.createElement("a");
     a.href = url; a.download = "brandstack_deck.json"; a.click();
     URL.revokeObjectURL(url);
+    setDirty(false);
+    setConfirmClose(false);
   }
 
   if (!open) {
     return (
-      <button className="studio-button-secondary text-xs" onClick={loadDeck} disabled={loading}>
-        {loading ? "Loading..." : "Preview Deck"}
-      </button>
+      <div className="max-w-[240px] shrink-0 text-right"><button className="studio-button-secondary whitespace-nowrap text-xs" ref={triggerRef} onClick={loadDeck} disabled={loading}>
+        {loading ? "Loading…" : "Preview Deck"}
+      </button>{error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}</div>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-ink/90 backdrop-blur" onClick={() => setOpen(false)}>
-      <div className="flex items-center justify-between px-6 py-4 text-paper" onClick={e => e.stopPropagation()}>
+    <dialog ref={dialogRef} aria-label="Deck preview" onCancel={e => { e.preventDefault(); closePreview(); }} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex-col bg-ink text-paper open:flex" onClick={e => { if (e.target === e.currentTarget) closePreview(); }}>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-paper" onClick={e => e.stopPropagation()}>
         <div className="flex items-center gap-3">
           <div className="label text-paper/60">Deck Preview</div>
           <button
-            className={`rounded-full px-2.5 py-0.5 text-[11px] transition ${editMode ? "bg-accent text-white" : "bg-white/10 text-paper/70 hover:bg-white/20"}`}
+            className={`rounded-full px-2.5 py-0.5 text-xs transition ${editMode ? "bg-accent text-white" : "bg-white/10 text-paper/70 hover:bg-white/20"}`}
             onClick={() => setEditMode(!editMode)}
           >
             {editMode ? "Editing" : "Edit"}
           </button>
-          {dirty && <span className="text-[10px] text-amber-400">unsaved</span>}
+          {dirty && <span className="text-xs text-amber-400">Local edits</span>}
         </div>
         <div className="flex items-center gap-3">
-          <button className="text-[11px] text-paper/60 hover:text-paper" onClick={downloadDeck} disabled={!deck}>Download JSON</button>
-          <button className="text-paper/80 hover:text-paper" onClick={() => setOpen(false)}>Close ✕</button>
+          <button className="text-xs text-paper/60 hover:text-paper" onClick={downloadDeck} disabled={!deck}>Download JSON</button>
+          <button className="text-paper/80 hover:text-paper" onClick={closePreview}>Close ✕</button>
         </div>
       </div>
+      {confirmClose && <div className="flex flex-wrap items-center gap-3 bg-paper px-5 py-3 text-sm text-ink"><p>Download JSON to keep your edits before closing.</p><button className="studio-button-secondary" onClick={() => setConfirmClose(false)}>Keep editing</button><button className="studio-button" onClick={downloadDeck}>Download JSON</button><button className="text-red-700 underline" onClick={() => { setConfirmClose(false); setOpen(false); }}>Discard edits</button></div>}
+      <p className="px-5 pb-4 text-xs text-paper/70">Preview edits are local to this view. Download JSON to keep them.</p>
       <div className="flex-1 overflow-auto px-6 pb-8" onClick={e => e.stopPropagation()}>
         <div className="mx-auto max-w-4xl space-y-6">
           {deck?.slides.map((slide, i) => (
             <div
               key={i}
-              className={`flex aspect-video flex-col justify-center rounded-2xl bg-paper p-12 shadow-2xl ${editMode ? "cursor-move ring-1 ring-accent/30" : ""} ${dragIndex === i ? "opacity-50" : ""}`}
+              className={`flex min-h-[260px] flex-col justify-center rounded-lg bg-paper p-6 text-ink sm:min-h-[420px] sm:p-12 shadow-2xl ${editMode ? "cursor-move ring-1 ring-accent/30" : ""} ${dragIndex === i ? "opacity-50" : ""}`}
               draggable={editMode}
               onDragStart={() => editMode && handleDragStart(i)}
               onDragOver={(e) => editMode && handleDragOver(e, i)}
               onDrop={() => editMode && handleDrop()}
             >
-              <div className="text-[10px] uppercase tracking-[0.2em] text-muted">{slide.slide_type?.replace(/_/g, " ")}</div>
+              <div className="text-xs uppercase tracking-[0.2em] text-muted">{(slide.type || slide.slide_type)?.replace(/_/g, " ")}</div>
               {editMode ? (
                 <input
                   className="mt-4 w-full bg-transparent text-3xl font-semibold leading-tight outline-none focus:bg-stonepanel/30 rounded px-1 -mx-1"
@@ -173,7 +199,7 @@ export function DeckPreview({ projectId }: { projectId: number }) {
                       {editMode ? (
                         <div className="flex flex-1 items-start gap-1">
                           <input className="flex-1 bg-transparent outline-none focus:bg-stonepanel/30 rounded px-1 -mx-1" value={b} onChange={e => updateBullet(i, j, e.target.value)} />
-                          <button className="text-[10px] text-red-500 hover:text-red-700" onClick={() => removeBullet(i, j)}>✕</button>
+                          <button className="text-xs text-red-500 hover:text-red-700" onClick={() => removeBullet(i, j)}>✕</button>
                         </div>
                       ) : (
                         <span>{b}</span>
@@ -183,7 +209,7 @@ export function DeckPreview({ projectId }: { projectId: number }) {
                 </ul>
               )}
               {editMode && (
-                <button className="mt-2 text-[11px] text-accent hover:underline" onClick={() => addBullet(i)}>+ Add bullet</button>
+                <button className="mt-2 text-xs text-accent hover:underline" onClick={() => addBullet(i)}>+ Add bullet</button>
               )}
               {slide.body && (editMode ? (
                 <textarea className="mt-4 w-full bg-transparent text-base leading-6 text-ink/80 outline-none focus:bg-stonepanel/30 rounded px-1 -mx-1 resize-none" rows={3} value={slide.body} onChange={e => updateSlide(i, "body", e.target.value)} />
@@ -193,12 +219,12 @@ export function DeckPreview({ projectId }: { projectId: number }) {
             </div>
           ))}
           {(!deck?.slides || deck.slides.length === 0) && (
-            <div className="flex aspect-video flex-col items-center justify-center rounded-2xl bg-paper p-12">
+            <div className="flex aspect-video flex-col items-center justify-center rounded-2xl bg-paper p-6 text-center sm:p-12">
               <p className="text-muted">No deck slides yet. Save outputs and export deck JSON to preview.</p>
             </div>
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

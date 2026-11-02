@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from pydantic import BaseModel, EmailStr, Field
 
 class UserCreate(BaseModel):
@@ -72,6 +73,7 @@ class ProjectCreate(BaseModel):
     template_id: int | None = None
 
 class ProjectOut(BaseModel):
+    can_edit: bool = True
     id: int
     name: str
     project_type: str
@@ -269,6 +271,8 @@ class FeedbackItemOut(BaseModel):
     feedback_text: str
     severity: str
     status: str
+    action: str = "comment"
+    created_at: datetime
     class Config:
         from_attributes = True
 
@@ -360,6 +364,7 @@ class OrganizationBrandingUpdate(BaseModel):
     portal_welcome_message: str = "Welcome to your project review."
 
 class OrganizationOut(BaseModel):
+    can_manage: bool = True
     id: int
     name: str
     slug: str
@@ -391,8 +396,8 @@ class OrgMemberUpdate(BaseModel):
 
 class ClientAccessCreate(BaseModel):
     email: str = ""
-    role: str = "viewer"  # viewer, commenter
-    expires_days: int | None = None
+    role: Literal["viewer", "commenter"] = "viewer"
+    expires_days: int | None = Field(default=None, ge=1, le=365)
 
 class ClientAccessOut(BaseModel):
     id: int

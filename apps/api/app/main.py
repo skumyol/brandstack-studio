@@ -84,6 +84,13 @@ with engine.connect() as conn:
                 conn.execute(text(f"ALTER TABLE approval_records ADD COLUMN {column} {definition}"))
         conn.commit()
 
+        # Migration: keep automatic summaries private until recorded studio review.
+        from app.services.summary_privacy import protect_legacy_summaries
+        corrected = protect_legacy_summaries(conn)
+        conn.commit()
+        if corrected:
+            log.info("Migration: returned %s automatic summaries without recorded studio review to private drafts", corrected)
+
         # Migration: assign orphaned messages (thread_id=0) to a thread
         orphaned = conn.execute(text(
             "SELECT DISTINCT project_id, workflow_step FROM chat_messages WHERE thread_id = 0 OR thread_id IS NULL"

@@ -354,7 +354,8 @@ async def search_cross_project(
         return []
 
     # Get all user's project IDs
-    projects = db.query(Project).filter(Project.owner_id == user.id).all()
+    from app.deps import visible_projects
+    projects = visible_projects(db, user).all()
     project_ids = [p.id for p in projects]
     project_map = {p.id: p for p in projects}
 

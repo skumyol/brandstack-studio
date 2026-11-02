@@ -6,16 +6,49 @@ export function getToken() {
 export function setToken(_token: string) {}
 export function clearToken() {}
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public retryAfter?: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export async function responseError(res: Response): Promise<ApiError> {
+  let message = `Request failed (${res.status}). Please try again.`;
+  let retryAfter = Number(res.headers.get("Retry-After")) || undefined;
+  try {
+    const body = await res.json();
+    if (typeof body.detail === "string" && body.detail.trim()) message = body.detail;
+    else if (Array.isArray(body.detail)) {
+      const details = body.detail.flatMap((item: { loc?: (string | number)[]; msg?: string }) => {
+        if (typeof item?.msg !== "string") return [];
+        const field = Array.isArray(item.loc) ? item.loc.filter(part => part !== "body").join(".") : "";
+        return [field ? `${field}: ${item.msg}` : item.msg];
+      });
+      if (details.length) message = details.join("; ");
+    }
+    if (!retryAfter && typeof body.retry_after === "number") retryAfter = body.retry_after;
+  } catch {
+    // Proxies can return HTML or empty bodies. Keep a readable status message.
+  }
+  if (res.status === 429 && retryAfter && retryAfter > 0) {
+    message += ` Please try again in ${Math.ceil(retryAfter)} seconds.`;
+  }
+  return new ApiError(message, res.status, retryAfter);
+}
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { "Content-Type": "application/json", ...((options.headers as Record<string, string>) || {}) };
+  const headers = new Headers(options.headers);
+  if (!headers.has("Content-Type") && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const res = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: "include" });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw await responseError(res);
+  if (res.status === 204) return undefined as T;
   const ct = res.headers.get("content-type") || "";
   if (ct.includes("application/json")) return res.json();
   return res.text() as T;
 }
 
-export type Project = { id: number; name: string; project_type: string; market: string; client_name: string; operator_name: string; stage: string; status: string; org_id?: number | null; style_profile_id?: number | null };
+export type Project = { can_edit?: boolean; id: number; name: string; project_type: string; market: string; client_name: string; operator_name: string; stage: string; status: string; org_id?: number | null; style_profile_id?: number | null };
 export type WorkflowStatus = "blocked" | "not_started" | "active" | "completed" | "skipped";
 export type WorkflowStep = { id: number; step_key: string; label: string; status: WorkflowStatus; order_index: number };
 export type OutputDocument = { id: number; project_id: number; title: string; output_type: string; content_markdown: string; status: string; version: number; agent_id: string; model_id: string };
@@ -48,7 +81,8 @@ export type ChatThread = { id: number; project_id: number; workflow_step: string
 export type Organization = { id: number; name: string; slug: string; created_at: string };
 export type OrgMember = { id: number; org_id: number; user_id: number; role: string; email: string; name: string; created_at: string };
 export type ClientAccessOut = { id: number; project_id: number; email: string; token: string; role: string; created_at: string; expires_at: string | null };
-export type ApprovalRecordOut = { id: number; output_document_id: number; user_id: number; action: string; comment: string; user_name: string; created_at: string };
+export type ApprovalRecordOut = { id: number; output_document_id: number; user_id: number; action: string; comment: string; user_name: string; created_at: string; signer_name?: string; client_access_id?: number | null };
+export type FeedbackItemOut = { id: number; project_id: number; output_document_id: number | null; stakeholder: string; feedback_text: string; severity: string; status: string; action: string; created_at: string };
 export type StyleProfile = { id: number; org_id: number; name: string; font: string; accent: string; grid: string; margin: number };
 export type ProjectTemplate = { id: number; org_id: number | null; name: string; project_type: string; workflow_steps_json: string | any[]; brief_template_json: string | any };
 
@@ -100,7 +134,7 @@ export async function uploadSourceMaterial(projectId: number, file: File, title?
     body: formData,
     credentials: "include",
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw await responseError(res);
   return res.json();
 }
 

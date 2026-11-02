@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.deps import get_current_user
 from app.models import ChatMessage, ChatThread, OutputDocument, User
-from app.routers.projects import ensure_owner
+from app.routers.projects import ensure_owner, ensure_editor
 from app.schemas import ChatMessageOut, ChatRequest, ChatResponse, ChatThreadCreate, ChatThreadOut
 from app.services.model_router import ModelRouter
 from app.services.prompts import build_chat_prompt, get_temperature
@@ -31,7 +31,7 @@ def list_threads(project_id: int, workflow_step: str = "", db: Session = Depends
 
 @router.post("/threads", response_model=ChatThreadOut)
 def create_thread(project_id: int, payload: ChatThreadCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     thread = ChatThread(project_id=project.id, workflow_step=payload.workflow_step, title=payload.title)
     db.add(thread)
     db.commit()
@@ -44,7 +44,7 @@ def create_thread(project_id: int, payload: ChatThreadCreate, db: Session = Depe
 
 @router.patch("/threads/{thread_id}")
 def update_thread(project_id: int, thread_id: int, payload: dict, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ensure_owner(project_id, db, user)
+    ensure_editor(project_id, db, user)
     thread = db.query(ChatThread).filter(ChatThread.id == thread_id, ChatThread.project_id == project_id).first()
     if not thread:
         raise HTTPException(status_code=404, detail="Thread not found")
@@ -58,7 +58,7 @@ def update_thread(project_id: int, thread_id: int, payload: dict, db: Session = 
 
 @router.delete("/threads/{thread_id}")
 def delete_thread(project_id: int, thread_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ensure_owner(project_id, db, user)
+    ensure_editor(project_id, db, user)
     thread = db.query(ChatThread).filter(ChatThread.id == thread_id, ChatThread.project_id == project_id).first()
     if not thread:
         raise HTTPException(status_code=404, detail="Thread not found")
@@ -69,7 +69,7 @@ def delete_thread(project_id: int, thread_id: int, db: Session = Depends(get_db)
 
 @router.delete("/threads/{thread_id}/messages")
 def clear_thread(project_id: int, thread_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ensure_owner(project_id, db, user)
+    ensure_editor(project_id, db, user)
     db.query(ChatMessage).filter(ChatMessage.thread_id == thread_id).delete()
     thread = db.query(ChatThread).filter(ChatThread.id == thread_id).first()
     if thread:
@@ -79,7 +79,7 @@ def clear_thread(project_id: int, thread_id: int, db: Session = Depends(get_db),
 
 @router.patch("/threads/{thread_id}/archive")
 def archive_thread(project_id: int, thread_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ensure_owner(project_id, db, user)
+    ensure_editor(project_id, db, user)
     thread = db.query(ChatThread).filter(ChatThread.id == thread_id, ChatThread.project_id == project_id).first()
     if not thread:
         raise HTTPException(status_code=404, detail="Thread not found")
@@ -89,7 +89,7 @@ def archive_thread(project_id: int, thread_id: int, db: Session = Depends(get_db
 
 @router.delete("/brainstorm/messages")
 def clear_brainstorm_messages(project_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ensure_owner(project_id, db, user)
+    ensure_editor(project_id, db, user)
     db.query(ChatMessage).filter(
         ChatMessage.project_id == project_id,
         ChatMessage.agent == "brainstorm",
@@ -105,14 +105,16 @@ def list_messages(project_id: int, thread_id: int | None = None, workflow_step: 
         q = q.filter(ChatMessage.thread_id == thread_id)
     elif workflow_step:
         q = q.filter(ChatMessage.workflow_step == workflow_step, ChatMessage.agent != "brainstorm")
-    q = q.order_by(ChatMessage.created_at.asc())
     if limit > 0:
-        q = q.limit(limit).offset(offset)
-    return q.all()
+        # Page backwards from the newest messages, returning each page in
+        # reading order so Load earlier can prepend it without reversing time.
+        rows = q.order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).limit(limit).offset(offset).all()
+        return list(reversed(rows))
+    return q.order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc()).all()
 
 @router.post("", response_model=ChatResponse)
 async def chat(project_id: int, payload: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     brief = project.brief.content_markdown if project.brief else ""
 
     ctx = retrieve_project_context(db, project, workflow_step=payload.workflow_step)

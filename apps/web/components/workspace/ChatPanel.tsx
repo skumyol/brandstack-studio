@@ -1,11 +1,12 @@
 "use client";
-import { useEffect, useRef, useState, useCallback } from "react";
-import { api, ChatMessageOut, ChatThread, ModelInfo, getHermesStatus, classifyIntent } from "@/lib/api";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
+import { responseError, api, ChatMessageOut, ChatThread, ModelInfo, getHermesStatus, classifyIntent } from "@/lib/api";
 import { Image as ImageIcon, Paperclip, Send, Square, Save, Plus, Trash2, MessageSquare, X, RotateCcw, Sparkles } from "lucide-react";
-import { UploadedFile, validateFile, processFile, formatFileSize } from "@/lib/upload";
+import { UploadedFile, validateFile, processFile } from "@/lib/upload";
 import { UploadPreview, DropZoneOverlay } from "./UploadPreview";
 import { MarkdownText } from "./MarkdownText";
 import { ModelPicker } from "./ModelPicker";
+import { AIConnectionNotice, useAIConnection } from "./AIConnectionNotice";
 
 const agents = [
   { id: "brand_strategist", label: "Brand Strategist", desc: "Positioning, architecture, strategy" },
@@ -43,6 +44,7 @@ interface Message {
   role: string;
   content: string;
   streaming?: boolean;
+  preview?: boolean;
   metadata?: {
     provider?: string;
     model?: string;
@@ -55,6 +57,7 @@ interface Message {
 }
 
 export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: number; activeStep: string; onSaveOutput: (content: string) => Promise<void> }) {
+  const connection = useAIConnection();
   const [provider, setProvider] = useState("auto");
   const [model, setModel] = useState("auto");
   const [agent, setAgent] = useState("brand_strategist");
@@ -78,16 +81,34 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   const [showThreadList, setShowThreadList] = useState(false);
   const [confirmAction, setConfirmAction] = useState<{ type: "clear" | "delete"; threadId?: number } | null>(null);
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [earlierError, setEarlierError] = useState("");
+  const loadingMoreRef = useRef(false);
   const [hermesEnabled, setHermesEnabled] = useState(false);
   const [classifying, setClassifying] = useState(false);
+  const [threadBusy, setThreadBusy] = useState(false);
+  const threadOperation = useRef(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState("");
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const contextRef = useRef("");
+  contextRef.current = `${projectId}:${activeStep}`;
+  const sendRevision = useRef(0);
+  const selectedThread = useRef(activeThreadId);
+  selectedThread.current = activeThreadId;
   const MESSAGE_PAGE_SIZE = 50;
+  const sendingRef = useRef(false);
+  const shouldScroll = useRef(true);
+  const prependScroll = useRef<{ height: number; top: number } | null>(null);
+  const scrollBox = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<(() => void) | null>(null);
-  const creatingThreadRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const dropZoneRef = useRef<HTMLDivElement>(null);
+  const dropZoneRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => () => { abortRef.current?.(); }, [projectId]);
 
   useEffect(() => {
     api<ModelInfo[]>("/models")
@@ -99,72 +120,92 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   }, []);
 
   useEffect(() => {
-    // Abort any active stream when switching steps
-    if (abortRef.current) {
-      abortRef.current();
-      abortRef.current = null;
-      setStreaming(false);
-      setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
-    }
-
-    // Load threads for this step, auto-create first thread if none
+    let cancelled = false;
+    cancelStream();
+    setMessages([]);
+    setThreads([]);
+    setActiveThreadId(null);
+    setHasMoreMessages(false);
+    loadingMoreRef.current = false; setLoadingMore(false); setEarlierError("");
+    setHistoryError("");
+    setHistoryLoading(true);
+    setError(null);
+    setLastFailedMessage(null);
+    setConfirmAction(null);
     api<ChatThread[]>(`/projects/${projectId}/chat/threads?workflow_step=${activeStep}`)
       .then(ts => {
+        if (cancelled) return;
         setThreads(ts);
-        if (ts.length > 0) {
-          setActiveThreadId(ts[0].id);
-        } else {
-          // Auto-create first thread
-          const threadKey = `${projectId}:${activeStep}`;
-          if (creatingThreadRef.current === threadKey) return;
-          creatingThreadRef.current = threadKey;
-          api<ChatThread>(`/projects/${projectId}/chat/threads`, { method: "POST", body: JSON.stringify({ workflow_step: activeStep, title: "New Chat" }) })
-            .then(t => { setThreads([t]); setActiveThreadId(t.id); })
-            .catch(console.error)
-            .finally(() => { if (creatingThreadRef.current === threadKey) creatingThreadRef.current = null; });
-        }
+        setActiveThreadId(ts[0]?.id ?? null);
+        if (!ts.length) setHistoryLoading(false);
       })
-      .catch(console.error);
-  }, [projectId, activeStep]);
+      .catch(err => {
+        if (cancelled) return;
+        setHistoryError(err.message || "Could not load conversations.");
+        setHistoryLoading(false);
+      });
+    return () => { cancelled = true; sendRevision.current++; abortRef.current?.(); };
+  }, [projectId, activeStep, historyRevision]);
 
   useEffect(() => {
-    if (activeThreadId === null) return;
+    if (activeThreadId === null || sendingRef.current) return;
+    let cancelled = false;
+    const context = `${projectId}:${activeStep}`;
+    shouldScroll.current = true;
+    loadingMoreRef.current = false; setLoadingMore(false); setEarlierError("");
+    setHistoryLoading(true);
+    setMessages([]);
     api<ChatMessageOut[]>(`/projects/${projectId}/chat/messages?thread_id=${activeThreadId}&limit=${MESSAGE_PAGE_SIZE}`)
       .then(msgs => {
-        setMessages(msgs.map(m => ({ role: m.role, content: m.content, metadata: { provider: m.provider, model: m.model, agent: m.agent } })));
+        if (cancelled || contextRef.current !== context) return;
+        setMessages(msgs.map(m => ({ role: m.role, content: m.content, preview: m.provider === "mock", metadata: { provider: m.provider, model: m.model, agent: m.agent } })));
         setHasMoreMessages(msgs.length === MESSAGE_PAGE_SIZE);
       })
-      .catch(console.error);
-  }, [projectId, activeThreadId]);
+      .catch(err => { if (!cancelled && contextRef.current === context) setHistoryError(err.message || "Could not load conversation history."); })
+      .finally(() => { if (!cancelled && contextRef.current === context) setHistoryLoading(false); });
+    return () => { cancelled = true; };
+  }, [projectId, activeStep, activeThreadId]);
 
   async function loadMoreMessages() {
-    if (activeThreadId === null) return;
+    if (activeThreadId === null || loadingMoreRef.current) return;
+    const context = contextRef.current;
+    const thread = activeThreadId;
+    loadingMoreRef.current = true; setLoadingMore(true); setEarlierError("");
     try {
       const more = await api<ChatMessageOut[]>(`/projects/${projectId}/chat/messages?thread_id=${activeThreadId}&limit=${MESSAGE_PAGE_SIZE}&offset=${messages.length}`);
+      if (contextRef.current !== context || selectedThread.current !== thread) return;
       if (more.length > 0) {
+        const box = scrollBox.current;
+        prependScroll.current = box ? { height: box.scrollHeight, top: box.scrollTop } : null;
+        shouldScroll.current = false;
         setMessages(prev => [
-          ...more.map(m => ({ role: m.role, content: m.content, metadata: { provider: m.provider, model: m.model, agent: m.agent } })),
+          ...more.map(m => ({ role: m.role, content: m.content, preview: m.provider === "mock", metadata: { provider: m.provider, model: m.model, agent: m.agent } })),
           ...prev,
         ]);
         setHasMoreMessages(more.length === MESSAGE_PAGE_SIZE);
-      } else {
-        setHasMoreMessages(false);
-      }
-    } catch (e) {
-      console.error(e);
+      } else setHasMoreMessages(false);
+    } catch (reason) {
+      if (contextRef.current === context && selectedThread.current === thread) setEarlierError(reason instanceof Error ? reason.message : "Could not load earlier messages. Try again.");
+    } finally {
+      if (contextRef.current === context && selectedThread.current === thread) { loadingMoreRef.current = false; setLoadingMore(false); }
     }
   }
 
   async function newChat() {
+    if (threadOperation.current || streaming || historyLoading) return;
+    const context = contextRef.current;
+    threadOperation.current = true;
+    setThreadBusy(true);
     try {
       const t = await api<ChatThread>(`/projects/${projectId}/chat/threads`, { method: "POST", body: JSON.stringify({ workflow_step: activeStep, title: "New Chat" }) });
+      if (contextRef.current !== context) return;
       setThreads(prev => [t, ...prev]);
       setActiveThreadId(t.id);
       setMessages([]);
       setShowThreadList(false);
     } catch (err: any) {
-      setError(err.message || "Failed to create new chat");
-    }
+      if (contextRef.current === context) setError(err.message || "Failed to create new chat");
+    } finally { threadOperation.current = false; setThreadBusy(false); }
   }
 
   async function clearChat() {
@@ -177,16 +218,21 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   }
 
   async function executeConfirm() {
-    if (!confirmAction) return;
+    if (!confirmAction || threadOperation.current || streaming) return;
+    const context = contextRef.current;
+    threadOperation.current = true;
+    setThreadBusy(true);
     const { type, threadId } = confirmAction;
     setConfirmAction(null);
     try {
       if (type === "clear" && threadId) {
         await api(`/projects/${projectId}/chat/threads/${threadId}/messages`, { method: "DELETE" });
+        if (contextRef.current !== context) return;
         setMessages([]);
         setThreads(prev => prev.map(t => t.id === threadId ? { ...t, message_count: 0 } : t));
       } else if (type === "delete" && threadId) {
         await api(`/projects/${projectId}/chat/threads/${threadId}`, { method: "DELETE" });
+        if (contextRef.current !== context) return;
         const remaining = threads.filter(t => t.id !== threadId);
         setThreads(remaining);
         if (activeThreadId === threadId) {
@@ -194,25 +240,29 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
             setActiveThreadId(remaining[0].id);
           } else {
             const t = await api<ChatThread>(`/projects/${projectId}/chat/threads`, { method: "POST", body: JSON.stringify({ workflow_step: activeStep, title: "New Chat" }) });
+            if (contextRef.current !== context) return;
             setThreads([t]);
             setActiveThreadId(t.id);
           }
         }
       }
     } catch (err: any) {
-      setError(err.message || `Failed to ${type} chat`);
-    }
+      if (contextRef.current === context) setError(err.message || `Failed to ${type} chat`);
+    } finally { threadOperation.current = false; setThreadBusy(false); }
   }
 
   function selectThread(threadId: number) {
+    if (streaming || threadBusy) return;
     setActiveThreadId(threadId);
     setShowThreadList(false);
   }
 
   useEffect(() => {
+    let cancelled = false;
     api<{ step_key: string; label: string; suggestion: string; suggestions?: string[]; context?: { has_brief: boolean; outputs_for_step: number; chats_for_step: number; next_step: { step_key: string; label: string } | null } }>(`/projects/${projectId}/next-step`)
-      .then(setGuidance)
-      .catch(() => setGuidance(null));
+      .then(value => { if (!cancelled) setGuidance(value); })
+      .catch(() => { if (!cancelled) setGuidance(null); });
+    return () => { cancelled = true; };
   }, [projectId, activeStep]);
 
   useEffect(() => {
@@ -220,12 +270,23 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
     if (recommended) setAgent(recommended);
   }, [activeStep]);
 
-  // Auto-scroll to bottom when streaming
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  // Auto-scroll to bottom when streaming or preserve position when prepending history
+  useLayoutEffect(() => {
+    const box = scrollBox.current;
+    if (!box || !messages.length) return;
+    if (prependScroll.current) {
+      const { height, top } = prependScroll.current;
+      prependScroll.current = null;
+      box.scrollTop = top + box.scrollHeight - height;
+    } else if (shouldScroll.current) {
+      box.scrollTop = box.scrollHeight;
+    }
   }, [messages]);
 
   function cancelStream() {
+    sendRevision.current++;
+    sendingRef.current = false;
+    setClassifying(false);
     if (abortRef.current) {
       abortRef.current();
       abortRef.current = null;
@@ -236,6 +297,14 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   }
 
   async function send(retryMessage?: string) {
+    if (sendingRef.current || loadingMoreRef.current || threadOperation.current || historyLoading || historyError || processingUpload) return;
+    const context = contextRef.current;
+    const revision = ++sendRevision.current;
+    const isCurrent = () => contextRef.current === context && sendRevision.current === revision;
+    sendingRef.current = true;
+    shouldScroll.current = true;
+    setStreaming(true);
+    try {
     setError(null);
     setLastFailedMessage(null);
 
@@ -248,13 +317,14 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
         setClassifying(true);
         try {
           const result = await classifyIntent(userMsg, activeStep);
+          if (!isCurrent()) return;
           effectiveAgent = result.agent;
           effectiveStep = result.workflow_step;
         } catch {
           // Fallback to current step's default
           effectiveAgent = STEP_AGENT_MAP[activeStep] || "brand_strategist";
         } finally {
-          setClassifying(false);
+          if (isCurrent()) setClassifying(false);
         }
       } else {
         setStreaming(false);
@@ -262,6 +332,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
       }
     }
 
+    if (!isCurrent()) return;
     // Ensure we have an active thread before sending
     let threadId = activeThreadId;
     if (threadId === null) {
@@ -270,10 +341,12 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
           method: "POST",
           body: JSON.stringify({ workflow_step: activeStep, title: "New Chat" }),
         });
+        if (!isCurrent()) return;
         setThreads(prev => [t, ...prev]);
         setActiveThreadId(t.id);
         threadId = t.id;
       } catch {
+        if (!isCurrent()) return;
         setError("Failed to create chat thread");
         setStreaming(false);
         return;
@@ -293,7 +366,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
     setMessage("");
 
     // Add placeholder for assistant response
-    setMessages(prev => [...prev, { role: "assistant", content: "", streaming: true }]);
+    setMessages(prev => [...prev, { role: "assistant", content: "", streaming: true, preview: provider === "mock" || connection.state === "preview" && provider === "auto" }]);
 
     const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
     const useMultimodal = uploads.length > 0;
@@ -307,7 +380,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
         ? JSON.stringify({
             message: userMsg,
             provider,
-            model: provider === "nvidia" ? "mistralai/mistral-large-3-675b-instruct-2512" : model,
+            model,
             agent: effectiveAgent,
             workflow_step: effectiveStep,
             thread_id: threadId || 0,
@@ -322,9 +395,8 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
             thread_id: threadId || 0,
           });
 
-      setUploads([]);
-
       const abortController = new AbortController();
+      abortRef.current = () => abortController.abort();
       const response = await fetch(url, {
         method: "POST",
         headers: {
@@ -335,9 +407,9 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
         signal: abortController.signal,
       });
 
+      if (!isCurrent()) return;
       if (!response.ok) {
-        const text = await response.text();
-        throw new Error(text || `HTTP ${response.status}`);
+        throw await responseError(response);
       }
 
       const reader = response.body?.getReader();
@@ -345,6 +417,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
 
       const decoder = new TextDecoder();
       let buffer = "";
+      let currentEvent = "";
 
       abortRef.current = () => {
         abortController.abort();
@@ -353,13 +426,13 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
 
       while (true) {
         const { done, value } = await reader.read();
+        if (!isCurrent()) return;
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
         buffer = lines.pop() || "";
 
-        let currentEvent = "";
         for (const line of lines) {
           if (!line.trim()) {
             currentEvent = "";
@@ -389,6 +462,8 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                   return prev;
                 });
               } else if (currentEvent === "done" && parsed.full_response !== undefined) {
+                // Commit the submitted attachments only after completion.
+                setUploads(prev => prev.filter(item => !uploads.includes(item)));
                 // Done event
                 setMessages(prev => {
                   const last = prev[prev.length - 1];
@@ -425,6 +500,8 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                 }
               } else if (currentEvent === "error" && parsed.error) {
                 setError(parsed.error);
+                setMessage(userMsg);
+                setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
               } else if (currentEvent === "validation") {
                 setMessages(prev => {
                   const last = prev[prev.length - 1];
@@ -493,7 +570,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                   if (last?.role === "assistant") {
                     return [
                       ...prev.slice(0, -1),
-                      { ...last, metadata: parsed }
+                      { ...last, preview: parsed.provider === "mock", metadata: { ...last.metadata, ...parsed } }
                     ];
                   }
                   return prev;
@@ -506,12 +583,14 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
         }
       }
     } catch (err: any) {
+      if (!isCurrent()) return;
       if (err.name === "AbortError") {
         // User clicked Stop — keep partial content, no error
         setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
       } else {
         setError(err.message || "Failed to stream response");
-        setLastFailedMessage(displayMsg);
+        setMessage(userMsg);
+        setLastFailedMessage(uploads.length ? null : userMsg);
         // Rollback: remove both the user message and the streaming placeholder
         setMessages(prev => {
           const filtered = prev.filter(m => !m.streaming);
@@ -524,9 +603,13 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
         });
       }
     } finally {
-      setStreaming(false);
-      abortRef.current = null;
+      if (isCurrent()) {
+        setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+        setStreaming(false);
+        abortRef.current = null;
+      }
     }
+    } finally { if (isCurrent()) { sendingRef.current = false; setStreaming(false); } }
   }
 
   async function saveLastAssistant() {
@@ -535,6 +618,8 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
     setSaving(true);
     try {
       await onSaveOutput(last.content);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the output. Try again.");
     } finally {
       setSaving(false);
     }
@@ -579,7 +664,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
     e.preventDefault();
     e.stopPropagation();
     setDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    if (!streaming && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       addFiles(e.dataTransfer.files);
     }
   }
@@ -597,6 +682,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   }
 
   function handlePaste(e: React.ClipboardEvent) {
+    if (streaming) return;
     const items = e.clipboardData?.items;
     if (!items) return;
     const imageFiles: File[] = [];
@@ -634,9 +720,9 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 border-b border-line bg-blue-50/40 px-3 py-1.5">
-        <div className="flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-blue-600"></span>
+      <div className="shrink-0 border-b border-line bg-white px-4 py-3">
+        <div className="workspace-toolbar">
+          <span className="h-2 w-2 rounded-full bg-accent"></span>
           <ModelPicker
             provider={provider}
             model={model}
@@ -645,18 +731,18 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
             title={agent === "hermes" ? "Hermes manages its own provider" : "Model selection — Auto picks the best model for each workflow step"}
             onChange={(p, m) => { setProvider(p); setModel(m); }}
           />
-          <button className="text-[11px] text-muted hover:text-ink" onClick={() => setShowSearch(!showSearch)} disabled={streaming}>Search projects</button>
+          <button className="text-xs text-muted hover:text-ink" onClick={() => setShowSearch(!showSearch)} disabled={streaming}>Search projects</button>
           <div className="ml-auto flex items-center gap-1.5">
-            {(() => { const a = agents.find(x => x.id === agent); return a ? <span className="text-[10px] text-muted hidden sm:inline">{a.desc}</span> : null; })()}
+            {(() => { const a = agents.find(x => x.id === agent); return a ? <span className="text-xs text-muted hidden sm:inline">{a.desc}</span> : null; })()}
             <select className="input px-2 py-0.5 text-xs" value={agent} onChange={e => setAgent(e.target.value)} disabled={streaming || classifying} title="AI agent persona — each has different expertise">
               {agents.filter(a => a.id !== "hermes" || hermesEnabled).map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
-            {classifying && <span className="text-[10px] text-accent animate-pulse">Classifying...</span>}
+            {classifying && <span className="text-xs text-accent animate-pulse">Classifying...</span>}
           </div>
         </div>
         <div className="mt-1 flex items-center gap-1.5">
           <button
-            className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-[10px] text-muted hover:text-ink hover:bg-white transition"
+            className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-xs text-muted hover:text-ink hover:bg-white transition"
             onClick={() => setShowThreadList(!showThreadList)}
             disabled={streaming}
           >
@@ -664,18 +750,18 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
             {threads.length > 1 ? `${threads.length} chats` : "1 chat"}
           </button>
           <button
-            className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-[10px] text-muted hover:text-ink hover:bg-white transition"
+            className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-xs text-muted hover:text-ink hover:bg-white transition"
             onClick={newChat}
-            disabled={streaming}
+            disabled={streaming || threadBusy || historyLoading}
             title="Start a new conversation — old chat is preserved"
           >
             <Plus className="h-3 w-3" /> New
           </button>
           {activeThreadId != null && (
             <button
-              className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-[10px] text-muted hover:text-red-600 hover:bg-white transition"
+              className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-xs text-muted hover:text-red-600 hover:bg-white transition"
               onClick={clearChat}
-              disabled={streaming || messages.length === 0}
+              disabled={streaming || threadBusy || historyLoading || messages.length === 0}
               title="Delete all messages in this chat"
             >
               <Trash2 className="h-3 w-3" /> Clear
@@ -686,22 +772,23 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
       {showThreadList && threads.length > 0 && (
         <div className="shrink-0 border-b border-line bg-stonepanel/30 p-2 space-y-0.5">
           <div className="flex items-center justify-between mb-1">
-            <span className="text-[10px] font-medium text-muted uppercase tracking-wider">Chat History</span>
-            <button className="text-muted hover:text-ink" onClick={() => setShowThreadList(false)}><X className="h-3 w-3" /></button>
+            <span className="text-xs font-medium text-muted uppercase tracking-wider">Chat History</span>
+            <button aria-label="Close chat history" className="min-h-11 min-w-11 text-muted hover:text-ink" onClick={() => setShowThreadList(false)}><X className="h-3 w-3" /></button>
           </div>
           {threads.map(t => (
             <div
               key={t.id}
               className={`flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs cursor-pointer transition ${activeThreadId === t.id ? "bg-ink text-paper" : "hover:bg-white/70 text-muted hover:text-ink"}`}
-              onClick={() => selectThread(t.id)}
             >
-              <MessageSquare className="h-3 w-3 shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{t.title || `Chat ${t.id}`}</span>
-              <span className={`text-[9px] ${activeThreadId === t.id ? "text-paper/60" : "text-muted"}`}>{t.message_count} msg</span>
+              <button className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left" onClick={() => selectThread(t.id)} disabled={streaming || threadBusy} aria-pressed={activeThreadId === t.id}>
+                <MessageSquare className="h-3 w-3 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{t.title || `Chat ${t.id}`}</span>
+                <span className={`text-xs ${activeThreadId === t.id ? "text-paper/60" : "text-muted"}`}>{t.message_count} msg</span>
+              </button>
               <button
                 className={`shrink-0 rounded p-0.5 hover:bg-white/20 ${activeThreadId === t.id ? "text-paper/60" : "text-muted hover:text-red-600"}`}
                 onClick={(e) => { e.stopPropagation(); deleteThread(t.id); }}
-                title="Delete this chat"
+                title="Delete this chat" aria-label={`Delete ${t.title || `Chat ${t.id}`}`} disabled={streaming || threadBusy}
               >
                 <Trash2 className="h-3 w-3" />
               </button>
@@ -718,13 +805,13 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                 : "Clear all messages in this chat? This cannot be undone."}
             </span>
             <button
-              className="ml-auto rounded-full bg-red-600 px-2.5 py-1 text-[11px] text-white hover:bg-red-700 transition"
+              className="ml-auto rounded-full bg-red-600 px-2.5 py-1 text-xs text-white hover:bg-red-700 transition"
               onClick={executeConfirm}
             >
               {confirmAction.type === "delete" ? "Delete" : "Clear"}
             </button>
             <button
-              className="rounded-full border border-line px-2.5 py-1 text-[11px] text-muted hover:text-ink"
+              className="rounded-full border border-line px-2.5 py-1 text-xs text-muted hover:text-ink"
               onClick={() => setConfirmAction(null)}
             >
               Cancel
@@ -736,56 +823,62 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
         <div className="shrink-0 border-b border-line bg-stonepanel/30 p-2.5">
           <div className="flex gap-2">
             <input className="input flex-1 text-xs" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") runSearch(); }} placeholder="Search across all projects..." />
-            <button className="studio-button text-[11px] px-2.5 py-1" onClick={runSearch} disabled={searching || !searchQuery.trim()}>{searching ? "..." : "Search"}</button>
+            <button className="studio-button text-xs px-2.5 py-1" onClick={runSearch} disabled={searching || !searchQuery.trim()}>{searching ? "..." : "Search"}</button>
           </div>
           {searchResults.length > 0 && (
             <div className="mt-2 max-h-[200px] space-y-1.5 overflow-y-auto">
               {searchResults.map((r, i) => (
                 <div key={i} className="rounded-lg border border-line bg-white/60 p-2">
-                  <div className="flex items-center gap-1.5 text-[10px] text-muted">
+                  <div className="flex items-center gap-1.5 text-xs text-muted">
                     <span className="font-medium text-ink">{r.project_name}</span>
                     <span>·</span>
                     <span>{r.output_type.replace(/_/g, " ")}</span>
                   </div>
-                  <div className="text-[11px] font-medium">{r.title}</div>
-                  <p className="mt-0.5 line-clamp-2 text-[10px] text-muted">{r.excerpt}</p>
+                  <div className="text-xs font-medium">{r.title}</div>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-muted">{r.excerpt}</p>
                 </div>
               ))}
             </div>
           )}
           {searchResults.length === 0 && searchQuery && !searching && (
-            <p className="mt-2 text-[11px] text-muted">No results found. Try different keywords.</p>
+            <p className="mt-2 text-xs text-muted">No results found. Try different keywords.</p>
           )}
         </div>
       )}
+      <AIConnectionNotice state={connection.state} onRetry={connection.retry} />
       <div
-        ref={dropZoneRef}
-        className="relative flex-1 space-y-2 overflow-y-auto p-2.5"
+        ref={node => { dropZoneRef.current = node; scrollBox.current = node; }}
+        onScroll={() => { const box = scrollBox.current; if (box) shouldScroll.current = box.scrollHeight - box.scrollTop - box.clientHeight < 100; }}
+        style={{ overflowAnchor: "none" }}
+        className="workspace-scroll relative min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6"
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onPaste={handlePaste}
       >
         <DropZoneOverlay visible={dragOver} />
-        <UploadPreview uploads={uploads} onRemove={removeUpload} />
+        <UploadPreview uploads={uploads} onRemove={removeUpload} disabled={streaming} />
+        {historyLoading && <p role="status" className="text-sm text-muted">Loading conversation…</p>}
+        {historyError && <div role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">{historyError}<button className="ml-3 underline" onClick={() => setHistoryRevision(value => value+1)}>Retry history</button></div>}
+        {earlierError && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">{earlierError}</p>}
         {hasMoreMessages && (
           <div className="flex justify-center py-2">
             <button
-              className="rounded-full border border-line bg-white/60 px-3 py-1 text-[11px] text-muted hover:text-ink hover:bg-white transition"
+              className="rounded-full border border-line bg-white/60 px-3 py-1 text-xs text-muted hover:text-ink hover:bg-white transition"
               onClick={loadMoreMessages}
-              disabled={streaming}
+              disabled={streaming || loadingMore}
             >
-              Load earlier messages
+              {loadingMore ? "Loading history…" : "Load earlier messages"}
             </button>
           </div>
         )}
         {messages.length === 0 && guidance && (
-          <div className="studio-card border-blue-200/60 p-3">
+          <div className="studio-card border-line p-3">
             <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-blue-600"></span>
+              <span className="h-2 w-2 rounded-full bg-accent"></span>
               <div className="text-sm font-medium">{guidance.label || activeStep.replace(/_/g, " ")}</div>
               {guidance.context && (
-                <div className="ml-auto flex items-center gap-2 text-[10px] text-muted">
+                <div className="ml-auto flex items-center gap-2 text-xs text-muted">
                   {!guidance.context.has_brief && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-700">No brief</span>}
                   {guidance.context.outputs_for_step > 0 && <span>{guidance.context.outputs_for_step} outputs</span>}
                   {guidance.context.chats_for_step > 0 && <span>{guidance.context.chats_for_step} chats</span>}
@@ -814,26 +907,26 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               </>
             )}
             {guidance.context?.next_step && (
-              <div className="mt-2 border-t border-line pt-2 text-[10px] text-muted">
+              <div className="mt-2 border-t border-line pt-2 text-xs text-muted">
                 Next up: <span className="text-accent">{guidance.context.next_step.label}</span>
               </div>
             )}
           </div>
         )}
         {messages.map((m, idx) => (
-          <div key={idx} className={`rounded-lg p-2.5 ${m.role === "user" ? "bg-ink text-paper" : "bg-white/70"}`}>
-            <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider opacity-50">
-              {m.role === "user" ? "You" : (m.metadata?.agent?.replace(/_/g, " ") || "Assistant")}
+          <div key={idx} className={`rounded-lg p-4 ${m.role === "user" ? "bg-stonepanel text-ink" : "bg-white"}`}>
+            <div className="flex items-center gap-2 text-xs uppercase tracking-wider opacity-50">
+              {m.role === "user" ? "You" : m.preview ? "Preview response" : (m.metadata?.agent?.replace(/_/g, " ") || "Assistant")}
               {m.streaming && <span className="inline-flex items-center gap-1"><span className="h-1 w-1 animate-pulse rounded-full bg-emerald-500"></span></span>}
             </div>
             {m.role === "assistant"
-              ? <MarkdownText content={m.content} className="mt-1 text-xs" />
-              : <pre className="mt-1 whitespace-pre-wrap font-sans text-xs leading-5">{m.content}</pre>
+              ? <MarkdownText content={m.content} className="mt-3 text-sm" />
+              : <pre className="mt-1 whitespace-pre-wrap font-sans text-sm leading-6">{m.content}</pre>
             }
             {m.role === "assistant" && m.metadata?.tool_calls && m.metadata.tool_calls.length > 0 && (
               <div className="mt-1.5 space-y-1">
                 {m.metadata.tool_calls.map((tc, i) => (
-                  <div key={i} className="flex items-center gap-1.5 rounded bg-stonepanel/60 px-2 py-1 text-[10px] text-muted">
+                  <div key={i} className="flex items-center gap-1.5 rounded bg-stonepanel/60 px-2 py-1 text-xs text-muted">
                     <span className={`h-1.5 w-1.5 rounded-full ${tc.status === "running" ? "animate-pulse bg-amber-500" : "bg-emerald-500"}`} />
                     <span className="font-medium">{tc.tool.replace(/_/g, " ")}</span>
                     {tc.args && Object.keys(tc.args).length > 0 && (
@@ -847,20 +940,20 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               </div>
             )}
             {m.role === "assistant" && !m.streaming && m.content && idx === messages.length - 1 && (
-              <button className="mt-2 flex items-center gap-1 text-[11px] text-accent hover:underline" onClick={saveLastAssistant} disabled={saving || streaming}>
+              <button className="mt-2 flex items-center gap-1 text-xs text-accent hover:underline" onClick={saveLastAssistant} disabled={saving || streaming}>
                 <Save className="h-3 w-3" />
-                {saving ? "Saving..." : "Save as output"}
+                {saving ? "Saving…" : "Save as output"}
               </button>
             )}
           </div>
         ))}
         {error && (
-          <div className="rounded-lg bg-red-50 p-2.5 text-xs text-red-700">
+          <div role="alert" className="rounded-lg bg-red-50 p-2.5 text-xs text-red-700">
             <div className="flex items-center gap-2">
               <span className="flex-1">{error}</span>
               {lastFailedMessage && !streaming && (
                 <button
-                  className="flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[11px] text-white hover:bg-red-700 transition"
+                  className="flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-xs text-white hover:bg-red-700 transition"
                   onClick={() => send(lastFailedMessage)}
                 >
                   <RotateCcw className="h-3 w-3" /> Retry
@@ -871,28 +964,28 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
         )}
         <div ref={messagesEndRef} />
       </div>
-      <div className="shrink-0 border-t border-line bg-paper p-2">
-        <div className="mb-1.5 flex items-center gap-2">
+      <div className="shrink-0 border-t border-line bg-white p-3 sm:p-4">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
           <input ref={fileInputRef} type="file" accept=".pdf,image/png,image/jpeg,image/webp,image/gif,text/plain" onChange={handleFileUpload} className="hidden" />
           <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleImageUpload} className="hidden" />
-          <button className="flex items-center gap-1 text-[11px] text-muted hover:text-ink px-2.5 py-1" onClick={() => fileInputRef.current?.click()} disabled={streaming || processingUpload}>
+          <button className="flex items-center gap-1 text-xs text-muted hover:text-ink px-2.5 py-1" onClick={() => fileInputRef.current?.click()} disabled={streaming || processingUpload}>
             <Paperclip className="h-3.5 w-3.5" /> Attach
           </button>
-          <button className="flex items-center gap-1 text-[11px] text-muted hover:text-ink px-2.5 py-1" onClick={() => imageInputRef.current?.click()} disabled={streaming || processingUpload}>
+          <button className="flex items-center gap-1 text-xs text-muted hover:text-ink px-2.5 py-1" onClick={() => imageInputRef.current?.click()} disabled={streaming || processingUpload}>
             <ImageIcon className="h-3.5 w-3.5" /> Image
           </button>
           {processingUpload && (
-            <span className="text-[10px] text-muted animate-pulse">Processing upload...</span>
+            <span className="text-xs text-muted animate-pulse">Processing upload...</span>
           )}
         </div>
         <div className="flex gap-2">
-          <textarea ref={textareaRef} className="input min-h-[40px] max-h-[100px] py-1.5 text-sm resize-none" value={message} onChange={e => { setMessage(e.target.value); autoResize(); }} disabled={streaming} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} onPaste={handlePaste} placeholder={uploads.length > 0 ? "Describe what you want AI to analyze (or just press Send)..." : "Ask anything..."} />
+          <textarea ref={textareaRef} className="input min-h-[64px] max-h-[140px] py-3 text-sm resize-none" aria-label="Chat message" value={message} onChange={e => { setMessage(e.target.value); autoResize(); }} disabled={streaming} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} onPaste={handlePaste} placeholder={uploads.length > 0 ? "Describe what you want AI to analyze (or just press Send)..." : "Ask anything..."} />
           {streaming ? (
             <button className="studio-button self-end bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs flex items-center gap-1" onClick={cancelStream}>
               <Square className="h-3 w-3" /> Stop
             </button>
           ) : (
-            <button className="studio-button self-end px-3 py-1.5 text-xs flex items-center gap-1" onClick={() => send()} disabled={!message.trim() && uploads.length === 0}>
+            <button className="studio-button self-end px-3 py-1.5 text-xs flex items-center gap-1" onClick={() => send()} disabled={loadingMore || threadBusy || historyLoading || !!historyError || processingUpload || (!message.trim() && uploads.length === 0)}>
               <Send className="h-3 w-3" /> Send
             </button>
           )}

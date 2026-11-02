@@ -5,14 +5,14 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        paper: "#F6F1EA",
-        stonepanel: "#EEE8DF",
-        ink: "#242321",
-        muted: "#77716A",
-        line: "#DDD5CA",
-        accent: "#5D4A3E"
+        paper: "#F7F7F2",
+        stonepanel: "#EEEFE8",
+        ink: "#202D28",
+        muted: "#666D65",
+        line: "#DCDFD5",
+        accent: "#365B47"
       },
-      boxShadow: { studio: "0 16px 40px rgba(36,35,33,0.08)" }
+      boxShadow: { studio: "0 2px 8px rgba(32,45,40,0.025)" }
     }
   },
   plugins: []

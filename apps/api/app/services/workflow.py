@@ -60,7 +60,10 @@ def _normalize_statuses(steps: list[WorkflowStep]) -> list[WorkflowStep]:
 
 
 def normalize_workflow(project: Project) -> list[WorkflowStep]:
-    ensure_workflow_rows(project)
+    # Only initialize an empty legacy project. Filling every missing template
+    # row on each read silently recreated steps a studio deliberately removed.
+    if not project.workflow_steps:
+        ensure_workflow_rows(project)
     steps = ordered_steps(project)
     return _normalize_statuses(steps)
 
@@ -171,7 +174,9 @@ async def summarize_step(project: Project, step_key: str, db, user) -> str | Non
         title=f"{step.label} — Step Summary",
         output_type=summary_type,
         content_markdown=summary,
-        status="reviewed",
+        # Step summaries can contain internal reasoning and private brief details.
+        # A strategist must review and submit them before client links show them.
+        status="draft",
         agent_id="system_summary",
         model_id=f"{provider}/{model}",
     ))
@@ -212,7 +217,7 @@ def remove_workflow_step(project: Project, step_key: str) -> None:
 def reorder_workflow_steps(project: Project, step_keys: list[str]) -> list[WorkflowStep]:
     """Reorder workflow steps by providing the desired order of step_keys."""
     existing_map = {s.step_key: s for s in project.workflow_steps}
-    if len(step_keys) != len(existing_map):
+    if len(step_keys) != len(existing_map) or len(set(step_keys)) != len(existing_map):
         raise HTTPException(status_code=400, detail="Must provide all step keys for reordering")
     for key in step_keys:
         if key not in existing_map:

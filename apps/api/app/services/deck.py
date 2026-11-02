@@ -4,6 +4,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.models import OutputDocument, Project
+from app.services.export_text import paginate_markdown
 
 _SCHEMA_PATH = Path(__file__).resolve().parent.parent.parent.parent.parent / "packages" / "schemas" / "brand-deck.schema.json"
 
@@ -44,15 +45,17 @@ def build_deck_json(project: Project, outputs: list[OutputDocument], template: s
         "subtitle": "Brand Strategy Direction",
         "layout": "large_title"
     }]
-    for idx, output in enumerate(outputs, start=2):
-        slides.append({
-            "id": f"slide_{idx:02d}",
-            "type": output.output_type,
-            "title": output.title,
-            "body": output.content_markdown[:max_body],
-            "layout": layout_mode,
-            "status": output.status
-        })
+    for output in outputs:
+        pages = paginate_markdown(output.content_markdown, max_chars=min(max_body, 1000))
+        for page_index, body in enumerate(pages):
+            slides.append({
+                "id": f"slide_{len(slides)+1:02d}",
+                "type": output.output_type,
+                "title": output.title if page_index == 0 else f"{output.title} (continued {page_index+1})",
+                "body": body,
+                "layout": layout_mode,
+                "status": output.status,
+            })
     slides.append({
         "id": f"slide_{len(slides)+1:02d}",
         "type": "closing",

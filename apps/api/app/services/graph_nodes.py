@@ -146,6 +146,7 @@ async def chat_node(state: dict) -> dict:
             state["provider"], state["model"], state["workflow_step"], available_providers,
             agent=state["agent"],
         )
+        writer({"type": "metadata", "provider": resolved_provider, "model": resolved_model, "agent": state["agent"]})
 
         router = ModelRouter(db, user)
         temp = get_temperature(state["workflow_step"])
@@ -585,6 +586,7 @@ async def brainstorm_node(state: dict) -> dict:
         resolved_provider, resolved_model = resolve_model(
             state["provider"], state["model"], "brainstorm", available_providers
         )
+        writer({"type": "metadata", "provider": resolved_provider, "model": resolved_model, "agent": state["agent"]})
 
         full_response = []
         temp = get_temperature("brainstorm")
@@ -670,6 +672,7 @@ async def multimodal_node(state: dict) -> dict:
         resolved_provider, resolved_model = resolve_model(
             state["provider"], state["model"], state["workflow_step"], available_providers
         )
+        writer({"type": "metadata", "provider": resolved_provider, "model": resolved_model, "agent": state["agent"]})
 
         attachments = state.get("attachments") or []
 

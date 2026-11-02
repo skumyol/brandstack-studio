@@ -1,439 +1,145 @@
-"""IDML (InDesign Markup Language) export from deck JSON.
+"""Editable IDML packages with explicit geometry and package cross-references.
 
-Generates a .idml file — a ZIP archive of XML files that Adobe InDesign
-can open directly. No external dependencies; uses only Python stdlib.
-
-The deck JSON from build_deck_json() is mapped to IDML spreads:
-  - Each slide becomes a Spread with positioned TextFrames
-  - Text content goes into Stories (one per text frame)
-  - Cover slide: large title + subtitle
-  - Content slides: title + body
-  - Closing slide: title + body
+Structure follows Adobe's IDML File Format Specification: package wrappers
+contain actual Spread/Story objects; frames point to stories, and paragraphs
+end in Br elements. Native InDesign verification remains a separate check.
 """
 from __future__ import annotations
-
 import io
+import re
 import zipfile
-from xml.sax.saxutils import escape as xml_escape
+from xml.etree import ElementTree as ET
+from app.services.export_text import blocks, display_width, plain_inline
+
+MIMETYPE='application/vnd.adobe-indesign-idml-package'
+PAGE_WIDTH=1440.0
+PAGE_HEIGHT=810.0
+NS='http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging'
+ET.register_namespace('idPkg',NS)
 
 
-MIMETYPE = "application/vnd.adobe-indesign-idml-package"
-
-# Page dimensions in points (1920×1080px at 72dpi = 1440×810pt)
-PAGE_WIDTH = 1440.0
-PAGE_HEIGHT = 810.0
+def element(parent, tag, **attributes):
+    return ET.SubElement(parent,tag,{key:str(value) for key,value in attributes.items()})
 
 
-def _hex_to_idml_color(hex_color: str) -> str:
-    """Convert #RRGGBB to IDML color self reference name."""
-    h = hex_color.lstrip("#")
-    if len(h) != 6:
-        h = "1a1a1a"
-    return f"Color/C={int(h[0:2],16)} M={int(h[2:4],16)} J={int(h[4:6],16)} N=0"
+def package(kind):
+    return ET.Element(f'{{{NS}}}{kind}',{'DOMVersion':'16.0'})
 
 
-def _hex_to_rgb_props(hex_color: str) -> str:
-    """Convert #RRGGBB to IDML RGB color properties XML."""
-    h = hex_color.lstrip("#")
-    if len(h) != 6:
-        h = "1a1a1a"
-    r = int(h[0:2], 16)
-    g = int(h[2:4], 16)
-    b = int(h[4:6], 16)
-    return (
-        f'<Properties>'
-        f'<ColorSpace type="enumeration">RGB</ColorSpace>'
-        f'<ColorValue type="list">{r} {g} {b}</ColorValue>'
-        f'</Properties>'
-    )
+def xml(root):
+    return ET.tostring(root,encoding='utf-8',xml_declaration=True)
 
 
-# ─── XML file generators ────────────────────────────────────────────────
-
-def _container_xml() -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<container version="1.0">\n'
-        '  <rootfiles>\n'
-        '    <rootfile full-path="designmap.xml" '
-        'media-type="application/vnd.adobe-indesign-idml+xml"/>\n'
-        '  </rootfiles>\n'
-        '</container>\n'
-    )
+def text_frame(parent, identifier, story, x, y, width, height):
+    frame=element(parent,'TextFrame',Self=identifier,ParentStory=story,PreviousTextFrame='n',NextTextFrame='n',ContentType='TextType',ItemLayer='studio_layer',ItemTransform=f'1 0 0 1 {x} {y}',FillColor='Swatch/None',StrokeColor='Swatch/None',StrokeWeight=0,AppliedObjectStyle='ObjectStyle/$ID/[None]')
+    geometry=element(element(frame,'Properties'),'PathGeometry')
+    points=element(element(geometry,'GeometryPathType',PathOpen='false'),'PathPointArray')
+    for px,py in [(0,0),(width,0),(width,height),(0,height)]:
+        pair=f'{px} {py}'
+        element(points,'PathPointType',Anchor=pair,LeftDirection=pair,RightDirection=pair)
+    preference=element(frame,'TextFramePreference',TextColumnCount=1,TextColumnFixedWidth=width,UseFixedColumnWidth='false',FirstBaselineOffset='AscentOffset',VerticalJustification='TopAlign')
+    insets=element(element(preference,'Properties'),'InsetSpacing',type='list')
+    for _ in range(4): element(insets,'ListItem',type='unit').text='0'
 
 
-def _metadata_xml(project_name: str) -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
-        '  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
-        '    <rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
-        f'      <dc:title><rdf:Alt><rdf:li xml:lang="x-default">{xml_escape(project_name)}</rdf:li></rdf:Alt></dc:title>\n'
-        '      <dc:creator><rdf:Seq><rdf:li>BrandStack Studio</rdf:li></rdf:Seq></dc:creator>\n'
-        '      <dc:format>application/vnd.adobe-indesign-idml-package</dc:format>\n'
-        '    </rdf:Description>\n'
-        '  </rdf:RDF>\n'
-        '</x:xmpmeta>\n'
-    )
+def story_xml(identifier,text,style,point_size=None,markdown=False):
+    root=package('Story')
+    story=element(root,'Story',Self=identifier,AppliedTOCStyle='n',TrackChanges='false',StoryTitle='$ID/',AppliedNamedGrid='n')
+    element(story,'StoryPreference',OpticalMarginAlignment='false',FrameType='TextFrameType',StoryOrientation='Horizontal',StoryDirection='LeftToRightDirection')
+    paragraphs=[]
+    if markdown:
+        for block in blocks(text):
+            if block.kind=='rule':continue
+            if block.kind=='table':
+                paragraphs.extend(('  |  '.join(plain_inline(cell) for cell in row),'BodyStyle') for row in block.rows)
+            else: paragraphs.append((('• ' if block.kind=='bullet' else '')+plain_inline(block.text),'BodyHeadingStyle' if block.kind=='heading' else style))
+    else: paragraphs=[(line,style) for line in text.splitlines()] or [('',style)]
+    for content,paragraph_style in paragraphs:
+        paragraph=element(story,'ParagraphStyleRange',AppliedParagraphStyle=f'ParagraphStyle/{paragraph_style}')
+        attributes={'AppliedCharacterStyle':'CharacterStyle/$ID/[No character style]'}
+        if point_size:attributes['PointSize']=point_size
+        characters=element(paragraph,'CharacterStyleRange',**attributes)
+        element(characters,'Content').text=content
+        element(characters,'Br')
+    return xml(root)
 
 
-def _designmap_xml(spread_files: list[str], story_files: list[str], story_ids: list[str]) -> str:
-    spread_refs = "\n    ".join(
-        f'<idPkg:Spread src="{f}" />' for f in spread_files
-    )
-    story_refs = "\n    ".join(
-        f'<idPkg:Story src="{f}" />' for f in story_files
-    )
-    story_list = " ".join(story_ids)
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<?aid style="50" type="document" readerVersion="6.0" featureSet="514" product="16.0(1)" ?>\n'
-        '<Document xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        f'DOMVersion="16.0" Self="d" StoryList="{story_list}" '
-        f'Name="BrandStack Deck" ZeroPoint="0 0" ActiveLayer="ucb" '
-        'CMYKProfile="Coated FOGRA39 (ISO 12647-2:2004)" '
-        'RGBProfile="sRGB IEC61966-2.1" SolidColorIntent="UseColorSettings" '
-        'AfterBlendingIntent="UseColorSettings" DefaultImageIntent="UseColorSettings" '
-        'RGBPolicy="PreserveEmbeddedProfiles" CMYKPolicy="CombinationOfPreserveAndSafeCmyk" '
-        'AccurateLABSpots="false">\n'
-        '  <idPkg:Graphic src="Resources/Graphic.xml" />\n'
-        '  <idPkg:Fonts src="Resources/Fonts.xml" />\n'
-        '  <idPkg:Styles src="Resources/Styles.xml" />\n'
-        '  <idPkg:Preferences src="Resources/Preferences.xml" />\n'
-        '  <idPkg:Tags src="XML/Tags.xml" />\n'
-        '  <Layer Self="ucb" Name="Layer 1" Visible="true" Locked="false" '
-        'IgnoreWrap="false" ShowGuides="true" LockGuides="false" UI="true" '
-        'Expendable="true" Printable="true">\n'
-        '    <Properties><LayerColor type="enumeration">LightBlue</LayerColor></Properties>\n'
-        '  </Layer>\n'
-        f'    {spread_refs}\n'
-        f'    {story_refs}\n'
-        '  <Section Self="ud4" Length="1" Name="" ContinueNumbering="true" '
-        'IncludeSectionPrefix="false" Marker="" PageStart="ud3" SectionPrefix="" '
-        'AlternateLayoutLength="1" AlternateLayout="A4 V">\n'
-        '    <Properties><PageNumberStyle type="enumeration">Arabic</PageNumberStyle></Properties>\n'
-        '  </Section>\n'
-        '  <idPkg:BackingStory src="XML/BackingStory.xml" />\n'
-        '  <idPkg:MasterSpread src="MasterSpreads/MasterSpread_ub4.xml" />\n'
-        '</Document>\n'
-    )
+def styles_xml(font):
+    root=package('Styles')
+    paragraphs=element(root,'RootParagraphStyleGroup',Self='paragraph_styles')
+    for name,size,face,color in [('$ID/[No paragraph style]',18,'Regular','Color/StudioInk'),('TitleStyle',36,'Regular','Color/StudioAccent'),('CoverTitleStyle',48,'Regular','Color/StudioAccent'),('SubtitleStyle',24,'Regular','Color/StudioInk'),('BodyStyle',18,'Regular','Color/StudioInk'),('BodyHeadingStyle',20,'Bold','Color/StudioInk'),('PageNumberStyle',12,'Regular','Color/StudioInk')]:
+        style=element(paragraphs,'ParagraphStyle',Self=f'ParagraphStyle/{name}',Name=name,PointSize=size,FontStyle=face,FillColor=color,SpaceAfter=8,Justification='LeftAlign')
+        properties=element(style,'Properties')
+        element(properties,'AppliedFont',type='string').text=font
+        element(properties,'Leading',type='unit').text=str(size*1.3)
+    characters=element(root,'RootCharacterStyleGroup',Self='character_styles')
+    element(characters,'CharacterStyle',Self='CharacterStyle/$ID/[No character style]',Name='$ID/[No character style]')
+    objects=element(root,'RootObjectStyleGroup',Self='object_styles')
+    element(objects,'ObjectStyle',Self='ObjectStyle/$ID/[None]',Name='$ID/[None]',FillColor='Swatch/None',StrokeColor='Swatch/None',StrokeWeight=0,AppliedParagraphStyle='ParagraphStyle/$ID/[No paragraph style]')
+    return xml(root)
 
 
-def _fonts_xml() -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<idPkg:Fonts xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        'DOMVersion="16.0" Self="di2">\n'
-        '  <FontFamily Self="di2a" Name="Georgia">\n'
-        '    <Font Self="di2b" FontFamilyName="Georgia" Name="Georgia" PostScriptName="Georgia" '
-        'FontStyleName="Regular" FontStyle="Regular" Status="Installed" />\n'
-        '  </FontFamily>\n'
-        '</idPkg:Fonts>\n'
-    )
-
-
-def _styles_xml(font_name: str = "Georgia") -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<idPkg:Styles xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        'DOMVersion="16.0" Self="di3">\n'
-        '  <RootParagraphStyleGroup Self="di3a">\n'
-        f'    <ParagraphStyle Self="ParagraphStyle/TitleStyle" Name="TitleStyle" '
-        f'PointSize="48" Justification="LeftAlign" FontFamily="{font_name}" '
-        f'FontStyleName="Bold" FontStyle="Bold" Leading="60" />\n'
-        f'    <ParagraphStyle Self="ParagraphStyle/CoverTitleStyle" Name="CoverTitleStyle" '
-        f'PointSize="64" Justification="CenterAlign" FontFamily="{font_name}" '
-        f'FontStyleName="Bold" FontStyle="Bold" Leading="78" />\n'
-        f'    <ParagraphStyle Self="ParagraphStyle/SubtitleStyle" Name="SubtitleStyle" '
-        f'PointSize="22" Justification="LeftAlign" FontFamily="{font_name}" '
-        f'FontStyleName="Regular" FontStyle="Regular" Leading="28" />\n'
-        f'    <ParagraphStyle Self="ParagraphStyle/BodyStyle" Name="BodyStyle" '
-        f'PointSize="18" Justification="LeftAlign" FontFamily="{font_name}" '
-        f'FontStyleName="Regular" FontStyle="Regular" Leading="24" />\n'
-        f'    <ParagraphStyle Self="ParagraphStyle/PageNumberStyle" Name="PageNumberStyle" '
-        f'PointSize="12" Justification="RightAlign" FontFamily="{font_name}" '
-        f'FontStyleName="Regular" FontStyle="Regular" Leading="14" />\n'
-        '  </RootParagraphStyleGroup>\n'
-        '  <RootCharacterStyleGroup Self="di3b">\n'
-        '    <CharacterStyle Self="CharacterStyle/$ID/[No character style]" '
-        'Name="[No character style]" />\n'
-        '  </RootCharacterStyleGroup>\n'
-        '</idPkg:Styles>\n'
-    )
-
-
-def _graphic_xml() -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<idPkg:Graphic xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        'DOMVersion="16.0" Self="di4">\n'
-        '</idPkg:Graphic>\n'
-    )
-
-
-def _preferences_xml(margin: float = 48.0) -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<idPkg:Preferences xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        'DOMVersion="16.0" Self="di5">\n'
-        '  <DocumentPreference Self="di5a" '
-        f'PageWidth="{PAGE_WIDTH}" PageHeight="{PAGE_HEIGHT}" '
-        f'PageBinding="LeftToRight" MasterTextFlow="false" '
-        f'PageOrientation="Landscape" PagesPerDocument="1" '
-        f'MinimumPageHeight="1" MinimumPageWidth="1" />\n'
-        '  <ViewPreference Self="di5b" '
-        f'HorizontalMeasurementUnits="Points" VerticalMeasurementUnits="Points" />\n'
-        '  <MarginPreference Self="di5c" '
-        f'Top="{margin}" Bottom="{margin}" Left="{margin}" Right="{margin}" '
-        f'ColumnCount="1" ColumnGutter="12" />\n'
-        '</idPkg:Preferences>\n'
-    )
-
-
-def _master_spread_xml(margin: float = 48.0) -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<idPkg:MasterSpread xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        'DOMVersion="16.0" Self="ub4" Name="A-Master" ItemTransform="1 0 0 1 0 0" '
-        f'MasterSpreadType="Single" PageCount="1">\n'
-        '  <Page Self="ub4pa" ItemTransform="1 0 0 1 0 0" '
-        f'GeometricBounds="0 0 {PAGE_HEIGHT} {PAGE_WIDTH}" '
-        f'MasterSpreadTransform="1 0 0 1 0 0" '
-        f'PropertyOverride="appliedMaster:item-transform:bounds:bounds">\n'
-        f'    <MarginPreference Top="{margin}" Bottom="{margin}" Left="{margin}" Right="{margin}" '
-        f'ColumnCount="1" ColumnGutter="12" />\n'
-        '  </Page>\n'
-        '</idPkg:MasterSpread>\n'
-    )
-
-
-def _spread_xml(spread_self: str, slide: dict, story_ids: list[str],
-                margin: float, page_num: int) -> str:
-    """Generate a Spread XML for one slide.
-
-    Text frames use [y1, x1, y2, x2] in points.
-    """
-    slide_type = slide.get("type", "content")
-    title = slide.get("title", "")
-    body = slide.get("body", slide.get("subtitle", ""))
-
-    frames = []
-
-    if slide_type == "cover":
-        # Title frame: large, upper-left
-        title_story = story_ids[0]
-        frames.append(
-            f'<TextFrame Self="tf{spread_self}a" ParentStory="{title_story}" '
-            f'ItemTransform="1 0 0 1 0 0" '
-            f'GeometricBounds="{margin + 30} {margin + 46} {margin + 130} {PAGE_WIDTH - 200}" '
-            f'AppliedParagraphStyle="ParagraphStyle/TitleStyle" '
-            f'ContentType="TextType" PreviousTextFrame="n" NextTextFrame="n" />\n'
-        )
-        # Subtitle frame
-        if len(story_ids) > 1:
-            sub_story = story_ids[1]
-            frames.append(
-                f'<TextFrame Self="tf{spread_self}b" ParentStory="{sub_story}" '
-                f'ItemTransform="1 0 0 1 0 0" '
-                f'GeometricBounds="{margin + 140} {margin + 50} {margin + 200} {PAGE_WIDTH - 250}" '
-                f'AppliedParagraphStyle="ParagraphStyle/SubtitleStyle" '
-                f'ContentType="TextType" PreviousTextFrame="n" NextTextFrame="n" />\n'
-            )
-    else:
-        # Title frame: top
-        title_story = story_ids[0]
-        frames.append(
-            f'<TextFrame Self="tf{spread_self}a" ParentStory="{title_story}" '
-            f'ItemTransform="1 0 0 1 0 0" '
-            f'GeometricBounds="{margin} {margin + 46} {margin + 80} {PAGE_WIDTH - 100}" '
-            f'AppliedParagraphStyle="ParagraphStyle/TitleStyle" '
-            f'ContentType="TextType" PreviousTextFrame="n" NextTextFrame="n" />\n'
-        )
-        # Body frame: below title
-        if body and len(story_ids) > 1:
-            body_story = story_ids[1]
-            frames.append(
-                f'<TextFrame Self="tf{spread_self}b" ParentStory="{body_story}" '
-                f'ItemTransform="1 0 0 1 0 0" '
-                f'GeometricBounds="{margin + 90} {margin + 50} {PAGE_HEIGHT - margin - 30} {PAGE_WIDTH - 250}" '
-                f'AppliedParagraphStyle="ParagraphStyle/BodyStyle" '
-                f'ContentType="TextType" PreviousTextFrame="n" NextTextFrame="n" />\n'
-            )
-
-    # Page number frame
-    if len(story_ids) > 2:
-        pn_story = story_ids[2]
-        frames.append(
-            f'<TextFrame Self="tf{spread_self}c" ParentStory="{pn_story}" '
-            f'ItemTransform="1 0 0 1 0 0" '
-            f'GeometricBounds="{PAGE_HEIGHT - margin - 20} {PAGE_WIDTH - margin - 60} '
-            f'{PAGE_HEIGHT - margin} {PAGE_WIDTH - margin}" '
-            f'AppliedParagraphStyle="ParagraphStyle/PageNumberStyle" '
-            f'ContentType="TextType" PreviousTextFrame="n" NextTextFrame="n" />\n'
-        )
-
-    frames_xml = "        ".join(frames)
-
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<idPkg:Spread xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        f'DOMVersion="16.0" Self="{spread_self}" ItemTransform="1 0 0 1 0 0" '
-        f'PageCount="1" PageOverride="appliedMaster:item-transform:bounds:bounds">\n'
-        '  <Page Self="' + spread_self + 'pa" ItemTransform="1 0 0 1 0 0" '
-        f'GeometricBounds="0 0 {PAGE_HEIGHT} {PAGE_WIDTH}" '
-        f'MasterSpreadTransform="1 0 0 1 0 0" />\n'
-        f'    {frames_xml}'
-        '</idPkg:Spread>\n'
-    )
-
-
-def _story_xml(story_self: str, text: str, style_name: str = "BodyStyle") -> str:
-    """Generate a Story XML with paragraph content."""
-    # Split text into paragraphs
-    paragraphs = text.split("\n") if text else [""]
-    paras_xml = ""
-    for para in paragraphs:
-        para = para.strip()
-        if not para:
-            continue
-        paras_xml += (
-            f'<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/{style_name}">\n'
-            f'  <CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]">\n'
-            f'    <Content>{xml_escape(para)}</Content>\n'
-            f'  </CharacterStyleRange>\n'
-            f'</ParagraphStyleRange>\n'
-        )
-    if not paras_xml:
-        paras_xml = (
-            f'<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/{style_name}">\n'
-            f'  <CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]">\n'
-            f'    <Content></Content>\n'
-            f'  </CharacterStyleRange>\n'
-            f'</ParagraphStyleRange>\n'
-        )
-
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<idPkg:Story xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        f'DOMVersion="16.0" Self="{story_self}" AppliedTOCStyle="n" TrackChanges="false" '
-        f'StoryTitle="$ID/" AppliedNamedGrid="n">\n'
-        f'{paras_xml}'
-        '</idPkg:Story>\n'
-    )
-
-
-def _tags_xml() -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<idPkg:Tags xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        'DOMVersion="16.0" Self="di6">\n'
-        '</idPkg:Tags>\n'
-    )
-
-
-def _backing_story_xml() -> str:
-    return (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<idPkg:BackingStory xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" '
-        'DOMVersion="16.0" Self="di7" AppliedTOCStyle="n" TrackChanges="false" '
-        'StoryTitle="$ID/" AppliedNamedGrid="n">\n'
-        '  <ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/$ID/NormalParagraphStyle">\n'
-        '    <CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]">\n'
-        '      <Content></Content>\n'
-        '    </CharacterStyleRange>\n'
-        '  </ParagraphStyleRange>\n'
-        '</idPkg:BackingStory>\n'
-    )
-
-
-# ─── Main export function ───────────────────────────────────────────────
-
-def export_idml(deck: dict) -> bytes:
-    """Generate an IDML file from deck JSON.
-
-    Returns bytes of the .idml ZIP archive.
-    """
-    style = deck.get("style", {})
-    margin = float(style.get("margin", 48))
-    font_name = style.get("font", "Georgia")
-    accent = style.get("accent", "#1a1a1a")
-    project_name = deck.get("project", "BrandStack Deck")
-    slides = deck.get("slides", [])
-
-    # Generate self IDs for spreads and stories
-    # Each slide gets: 1 title story + 1 body/subtitle story + 1 page-number story
-    spread_ids = []
-    story_ids = []
-    spread_files = []
-    story_files = []
-
-    for i in range(len(slides)):
-        spread_id = f"u{200 + i * 10}"
-        spread_ids.append(spread_id)
-        spread_files.append(f"Spreads/Spread_{spread_id}.xml")
-
-        # 3 stories per slide: title, body, page number
-        for j in range(3):
-            sid = f"u{300 + i * 10 + j}"
-            story_ids.append(sid)
-            story_files.append(f"Stories/Story_{sid}.xml")
-
-    # Build the ZIP
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        # 1. mimetype — MUST be first, uncompressed
-        zf.writestr(zipfile.ZipInfo("mimetype"), MIMETYPE, compress_type=zipfile.ZIP_STORED)
-
-        # 2. META-INF
-        zf.writestr("META-INF/container.xml", _container_xml())
-        zf.writestr("META-INF/metadata.xml", _metadata_xml(project_name))
-
-        # 3. designmap.xml
-        zf.writestr("designmap.xml", _designmap_xml(spread_files, story_files, story_ids))
-
-        # 4. Resources
-        zf.writestr("Resources/Fonts.xml", _fonts_xml())
-        zf.writestr("Resources/Styles.xml", _styles_xml(font_name))
-        zf.writestr("Resources/Graphic.xml", _graphic_xml())
-        zf.writestr("Resources/Preferences.xml", _preferences_xml(margin))
-
-        # 5. Master spread
-        zf.writestr("MasterSpreads/MasterSpread_ub4.xml", _master_spread_xml(margin))
-
-        # 6. XML
-        zf.writestr("XML/Tags.xml", _tags_xml())
-        zf.writestr("XML/BackingStory.xml", _backing_story_xml())
-
-        # 7. Spreads + Stories
-        for i, slide in enumerate(slides):
-            spread_id = spread_ids[i]
-            slide_story_ids = story_ids[i * 3: i * 3 + 3]
-
-            zf.writestr(
-                f"Spreads/Spread_{spread_id}.xml",
-                _spread_xml(spread_id, slide, slide_story_ids, margin, i + 1),
-            )
-
-            # Title story
-            title_text = slide.get("title", "")
-            title_style = "CoverTitleStyle" if slide.get("type") == "cover" else "TitleStyle"
-            zf.writestr(
-                f"Stories/Story_{slide_story_ids[0]}.xml",
-                _story_xml(slide_story_ids[0], title_text, title_style),
-            )
-
-            # Body/subtitle story
-            body_text = slide.get("body", slide.get("subtitle", ""))
-            body_style = "SubtitleStyle" if slide.get("type") == "cover" else "BodyStyle"
-            zf.writestr(
-                f"Stories/Story_{slide_story_ids[1]}.xml",
-                _story_xml(slide_story_ids[1], body_text, body_style),
-            )
-
-            # Page number story
-            zf.writestr(
-                f"Stories/Story_{slide_story_ids[2]}.xml",
-                _story_xml(slide_story_ids[2], str(i + 1).zfill(2), "PageNumberStyle"),
-            )
-
-    return buf.getvalue()
+def export_idml(deck:dict)->bytes:
+    style=deck.get('style',{});font=style.get('font','Georgia')
+    margin=max(36,min(100,float(style.get('margin',48))))
+    accent=style.get('accent','#202D28').lstrip('#')
+    if not re.fullmatch(r'[a-fA-F0-9]{6}',accent):accent='202D28'
+    slides=deck.get('slides',[])
+    files={}
+    fonts=package('Fonts');family=element(fonts,'FontFamily',Self='studio_font_family',Name=font)
+    for index,face in enumerate(['Regular','Bold']):
+        element(family,'Font',Self=f'studio_font_{index}',FontFamilyName=font,Name=font,FontStyleName=face,FontStyle=face,Status='Installed')
+    files['Resources/Fonts.xml']=xml(fonts)
+    files['Resources/Styles.xml']=styles_xml(font)
+    graphic=package('Graphic')
+    element(graphic,'Swatch',Self='Swatch/None',Name='None',ColorEditable='false',ColorRemovable='false',Visible='true')
+    for name,value in [('Black','0 0 0'),('Paper','255 255 255'),('StudioInk','32 45 40'),('StudioAccent',' '.join(str(int(accent[i:i+2],16)) for i in (0,2,4)))]:
+        element(graphic,'Color',Self=f'Color/{name}',Name=name,Model='Process',Space='RGB',ColorValue=value)
+    files['Resources/Graphic.xml']=xml(graphic)
+    preferences=package('Preferences')
+    element(preferences,'DocumentPreference',PageWidth=PAGE_WIDTH,PageHeight=PAGE_HEIGHT,FacingPages='false',PagesPerDocument=max(1,len(slides)))
+    element(preferences,'ViewPreference',HorizontalMeasurementUnits='Points',VerticalMeasurementUnits='Points')
+    files['Resources/Preferences.xml']=xml(preferences)
+    master=package('MasterSpread');spread=element(master,'MasterSpread',Self='ub4',Name='A-Master',NamePrefix='A',BaseName='Master',PageCount=1,ItemTransform='1 0 0 1 0 0')
+    element(spread,'Page',Self='master_page',GeometricBounds=f'0 0 {PAGE_HEIGHT} {PAGE_WIDTH}',ItemTransform='1 0 0 1 0 0',Name='A',AppliedMaster='n')
+    files['MasterSpreads/MasterSpread_ub4.xml']=xml(master)
+    files['XML/Tags.xml']=xml(package('Tags'))
+    backing=package('BackingStory');backing_story=element(backing,'Story',Self='backing_story');backing_paragraph=element(backing_story,'ParagraphStyleRange',AppliedParagraphStyle='ParagraphStyle/BodyStyle');backing_characters=element(backing_paragraph,'CharacterStyleRange',AppliedCharacterStyle='CharacterStyle/$ID/[No character style]');element(backing_characters,'Content');element(backing_characters,'Br')
+    files['XML/BackingStory.xml']=xml(backing)
+    document=ET.Element('Document',{'DOMVersion':'16.0','Self':'d','Name':deck.get('project','Brand strategy'),'ActiveLayer':'studio_layer','ZeroPoint':'0 0'})
+    layer=element(document,'Layer',Self='studio_layer',Name='Brand strategy',Visible='true',Locked='false',Printable='true',IgnoreWrap='false',ShowGuides='true',LockGuides='false',UI='true',Expendable='true')
+    element(element(layer,'Properties'),'LayerColor',type='enumeration').text='LightBlue'
+    references=[('Graphic','Resources/Graphic.xml'),('Fonts','Resources/Fonts.xml'),('Styles','Resources/Styles.xml'),('Preferences','Resources/Preferences.xml'),('Tags','XML/Tags.xml'),('MasterSpread','MasterSpreads/MasterSpread_ub4.xml'),('BackingStory','XML/BackingStory.xml')]
+    stories=[]
+    for index,slide in enumerate(slides):
+        spread_id=f'spread_{index+1}';page_id=f'page_{index+1}'
+        story_ids=[f'story_{index+1}_{role}' for role in ['title','body','number']]
+        stories.extend(story_ids)
+        root=package('Spread');spread=element(root,'Spread',Self=spread_id,PageCount=1,ItemTransform='1 0 0 1 0 0',BindingLocation=0,AllowPageShuffle='true',ShowMasterItems='true')
+        page=element(spread,'Page',Self=page_id,Name=str(index+1),GeometricBounds=f'0 0 {PAGE_HEIGHT} {PAGE_WIDTH}',ItemTransform='1 0 0 1 0 0',AppliedMaster='ub4',MasterPageTransform='1 0 0 1 0 0')
+        element(page,'MarginPreference',Top=margin,Bottom=margin,Left=margin,Right=margin,ColumnCount=1,ColumnGutter=12)
+        title=slide.get('title','');cover=slide.get('type')=='cover'
+        text_frame(spread,f'frame_{index+1}_title',story_ids[0],margin,170 if cover else margin,PAGE_WIDTH-2*margin,350 if cover else 160)
+        text_frame(spread,f'frame_{index+1}_body',story_ids[1],margin,560 if cover else margin+190,PAGE_WIDTH-2*margin,100 if cover else PAGE_HEIGHT-margin*2-230)
+        text_frame(spread,f'frame_{index+1}_number',story_ids[2],PAGE_WIDTH-margin-80,PAGE_HEIGHT-margin,80,24)
+        filename=f'Spreads/Spread_{spread_id}.xml';files[filename]=xml(root);references.append(('Spread',filename))
+        body=slide.get('body',slide.get('subtitle',''))
+        size=24 if display_width(title)>220 else 32 if display_width(title)>110 else None
+        for identifier,text,paragraph_style,markdown in [(story_ids[0],title,'CoverTitleStyle' if cover else 'TitleStyle',False),(story_ids[1],body,'SubtitleStyle' if cover else 'BodyStyle',not cover),(story_ids[2],str(index+1).zfill(2),'PageNumberStyle',False)]:
+            filename=f'Stories/Story_{identifier}.xml';files[filename]=story_xml(identifier,text,paragraph_style,size if identifier==story_ids[0] else None,markdown);references.append(('Story',filename))
+    document.set('StoryList',' '.join(stories))
+    for kind,path in references:element(document,f'{{{NS}}}{kind}',src=path)
+    if slides:element(document,'Section',Self='main_section',Length=len(slides),ContinueNumbering='true',PageStart='page_1',IncludeSectionPrefix='false',SectionPrefix='')
+    content=xml(document)
+    end=content.index(b'?>')+2
+    files['designmap.xml']=content[:end]+b'\n<?aid style="50" type="document" readerVersion="6.0" featureSet="514" product="16.0(1)"?>\n'+content[end:]
+    container=ET.Element('container',{'version':'1.0'});roots=element(container,'rootfiles')
+    # Rootfile references use the packaging manifest convention, independent of XML ids.
+    element(roots,'rootfile',**{'full-path':'designmap.xml','media-type':'application/vnd.adobe.indesign-idml+xml'})
+    files['META-INF/container.xml']=xml(container)
+    metadata=ET.Element('{adobe:ns:meta/}xmpmeta');rdf=element(metadata,'{http://www.w3.org/1999/02/22-rdf-syntax-ns#}RDF');description=element(rdf,'{http://www.w3.org/1999/02/22-rdf-syntax-ns#}Description');element(description,'{http://purl.org/dc/elements/1.1/}title').text=deck.get('project','Brand strategy');files['META-INF/metadata.xml']=xml(metadata)
+    buffer=io.BytesIO()
+    with zipfile.ZipFile(buffer,'w',compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('mimetype',MIMETYPE,compress_type=zipfile.ZIP_STORED)
+        for name,data in files.items():archive.writestr(name,data)
+    return buffer.getvalue()

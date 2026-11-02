@@ -3,14 +3,14 @@ import React from "react";
 import { FileText, ImageIcon, X } from "lucide-react";
 import { UploadedFile, formatFileSize } from "@/lib/upload";
 
-export function UploadPreview({ uploads, onRemove }: { uploads: UploadedFile[]; onRemove: (idx: number) => void }) {
+export function UploadPreview({ uploads, onRemove, disabled = false }: { uploads: UploadedFile[]; onRemove: (idx: number) => void; disabled?: boolean }) {
   if (uploads.length === 0) return null;
 
   return (
     <div className="studio-card p-3">
       <div className="mb-2 flex items-center gap-2">
         <span className="text-xs font-medium">Ready to send ({uploads.length})</span>
-        <span className="text-[10px] text-muted">{formatFileSize(uploads.reduce((s, u) => s + u.size, 0))}</span>
+        <span className="text-xs text-muted">{formatFileSize(uploads.reduce((s, u) => s + u.size, 0))}</span>
       </div>
       <div className="flex flex-wrap gap-2">
         {uploads.map((u, idx) => (
@@ -24,16 +24,17 @@ export function UploadPreview({ uploads, onRemove }: { uploads: UploadedFile[]; 
                 ) : (
                   <ImageIcon className="h-5 w-5 text-muted" />
                 )}
-                <span className="text-[8px] uppercase text-muted">{u.mime_type.split("/")[1] || "file"}</span>
+                <span className="text-xs uppercase text-muted">{u.mime_type.split("/")[1] || "file"}</span>
               </div>
             )}
             <button
-              className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-white"
+              className="absolute -top-1 -right-1 flex min-h-11 min-w-11 items-center justify-center rounded-full bg-ink text-paper"
+              aria-label={`Remove ${u.name}`} disabled={disabled}
               onClick={() => onRemove(idx)}
             >
               <X className="h-2.5 w-2.5" />
             </button>
-            <div className="mt-0.5 w-16 truncate text-[9px] text-muted" title={u.name}>{u.name}</div>
+            <div className="mt-0.5 w-24 truncate text-xs text-muted" title={u.name}>{u.name}</div>
           </div>
         ))}
       </div>

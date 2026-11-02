@@ -1,16 +1,19 @@
 import Link from "next/link";
+import { ArrowRight, ArrowUpRight, Check, Layers2 } from "lucide-react";
 export default function Home() {
-  return (
-    <main className="min-h-screen p-8">
-      <section className="mx-auto flex max-w-5xl flex-col gap-8 py-20">
-        <div className="label">BrandStack Studio</div>
-        <h1 className="max-w-3xl text-6xl font-semibold leading-[1.02] tracking-tight">The AI project studio for serious brand strategy work.</h1>
-        <p className="max-w-2xl text-xl leading-8 text-muted">Build hotel, retail, and place-branding projects from brief to positioning, story, experience, critique, deck, and InDesign-ready export.</p>
-        <div className="flex gap-3">
-          <Link className="studio-button" href="/login">Enter Studio</Link>
-          <Link className="studio-button-secondary" href="/register">Create Account</Link>
+  return <main className="min-h-dvh">
+    <header className="border-b border-line"><nav aria-label="Studio entry" className="mx-auto flex max-w-[1360px] items-center justify-between gap-4 px-5 py-5 sm:px-10"><Link href="/" aria-label="BrandStack Studio" className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-md bg-ink text-paper"><Layers2 size={22} strokeWidth={1.5} /></span><span className="text-lg font-semibold tracking-tight">BrandStack<span className="ml-2 hidden text-xs font-normal uppercase tracking-[.16em] text-muted sm:inline">Studio</span></span></Link><Link href="/login" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline">Enter Studio<ArrowUpRight size={16} aria-hidden="true" /></Link></nav></header>
+    <div className="mx-auto max-w-[1360px] px-5 py-12 sm:px-10 lg:py-20">
+      <section className="grid items-center gap-12 lg:grid-cols-[1.1fr_1fr] lg:gap-16">
+        <div><p className="label mb-7">The workspace behind the brand</p><h1 className="display-title max-w-2xl text-5xl sm:text-6xl xl:text-7xl">Make the thinking<br className="hidden sm:block"/> as distinctive<br className="hidden sm:block"/> as the brand.</h1><p className="mt-7 max-w-lg text-base leading-7 text-muted sm:text-lg sm:leading-8">Bring a brief into focus. Explore a point of view. Build the story, strategy, and experience around it, with AI as your thinking partner.</p><div className="mt-8 flex flex-wrap gap-3"><Link className="studio-button" href="/login">Enter Studio<ArrowRight size={16} aria-hidden="true"/></Link><Link className="studio-button-secondary" href="/register">Create studio account</Link></div><p className="mt-6 text-xs text-muted">For hotel, retail, and place branding.</p></div>
+        <div className="rounded-lg bg-ink p-6 text-paper sm:p-9">
+          <div className="flex items-center justify-between gap-3 border-b border-paper/20 pb-5"><span className="text-xs uppercase tracking-[.16em] text-paper/70">An example of the work</span><Layers2 size={20} strokeWidth={1.25} aria-hidden="true"/></div>
+          <p className="mt-8 text-xs uppercase tracking-[.14em] text-[#C2D6B4]">Morrow House / Hotel branding</p><h2 className="display-title mt-4 text-4xl sm:text-5xl">A neighbourhood,<br/><em>considered.</em></h2><p className="mt-5 max-w-sm text-sm leading-6 text-paper/75">A contemporary house for curious travellers. Local knowledge, small discoveries, and a welcome that feels personal.</p>
+          <ol className="mt-8 border-t border-paper/20">{[{title:'A clear brief',detail:'The place, the people, the opportunity.'},{title:'A distinctive position',detail:'A point of view worth choosing.'},{title:'A story to share',detail:'From strategy to the client conversation.'}].map((item,index)=><li key={item.title} className="flex items-start gap-4 border-b border-paper/20 py-5"><span className="pt-1 text-xs text-paper/50">{String(index+1).padStart(2,'0')}</span><div className="flex-1"><h3 className="text-sm font-medium">{item.title}</h3><p className="mt-1 text-xs leading-5 text-paper/65">{item.detail}</p></div><Check size={16} className="mt-1 text-[#C2D6B4]" aria-hidden="true"/></li>)}</ol>
         </div>
       </section>
-    </main>
-  );
+      <section aria-labelledby="process-heading" className="mt-16 grid gap-7 border-y border-line py-8 sm:mt-20 lg:grid-cols-[1fr_2fr]"><div><p className="label">A considered process</p><h2 id="process-heading" className="display-title mt-3 text-3xl">From the first question<br/>to the final conversation.</h2></div><div className="grid gap-6 sm:grid-cols-2"><p className="text-sm leading-7 text-muted">Keep the brief, references, explorations, and decisions together. Move through a guided branding process without losing the ideas that led you there.</p><p className="text-sm leading-7 text-muted">Save the strongest thinking, challenge it through critique, and bring it into client review. Export the work when it is ready to leave the studio.</p></div></section>
+      <footer className="flex flex-wrap items-center justify-between gap-4 pt-7 text-xs text-muted"><span>BrandStack Studio</span><span>Brief. Explore. Define. Deliver.</span></footer>
+    </div>
+  </main>;
 }

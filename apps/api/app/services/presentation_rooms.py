@@ -32,3 +32,21 @@ def get_room(room_id: str) -> PresentationRoom | None:
 
 def close_room(room_id: str) -> None:
     _rooms.pop(room_id, None)
+
+async def disconnect_client_token(token: str) -> None:
+    """A revoked review link also loses its existing live connection."""
+    for room in list(_rooms.values()):
+        connection = room.client_connections.pop(token, None)
+        room.client_tokens.discard(token)
+        if connection is None:
+            continue
+        try:
+            await connection.send_json({"type": "access_revoked"})
+            await connection.close(code=1008)
+        except Exception:
+            pass
+        for presenter in list(room.presenter_connections):
+            try:
+                await presenter.send_json({"type": "client_count", "client_count": len(room.client_connections)})
+            except Exception:
+                pass

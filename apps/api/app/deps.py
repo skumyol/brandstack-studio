@@ -1,6 +1,7 @@
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
+from sqlalchemy import and_, or_, select
 from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.models import Organization, OrgMember, Project, User
@@ -38,15 +39,25 @@ def ensure_org_member(org_id: int, db: Session, user: User, min_role: str = "vie
     return member
 
 
+def visible_projects(db: Session, user: User):
+    """Personal ownership or current studio membership grants read access."""
+    organizations = select(OrgMember.org_id).where(OrgMember.user_id == user.id)
+    return db.query(Project).filter(or_(
+        and_(Project.owner_id == user.id, Project.org_id.is_(None)),
+        Project.org_id.in_(organizations),
+    ))
+
+
 def ensure_project_access(project_id: int, db: Session, user: User, min_role: str = "viewer") -> Project:
-    project = db.query(Project).filter(Project.id == project_id).first()
+    project = visible_projects(db, user).filter(Project.id == project_id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    # Owner always has access
-    if project.owner_id == user.id:
-        return project
-    # Check org membership
+    # Studio roles apply even to the person who originally created the project.
     if project.org_id:
-        ensure_org_member(project.org_id, db, user, min_role)
-        return project
-    raise HTTPException(status_code=403, detail="You do not have access to this project")
+        member = ensure_org_member(project.org_id, db, user)
+        project.can_edit = ROLE_HIERARCHY.get(member.role, 0) >= ROLE_HIERARCHY["member"]
+        if ROLE_HIERARCHY.get(member.role, 0) < ROLE_HIERARCHY.get(min_role, 0):
+            raise HTTPException(status_code=403, detail="This project is view-only. Ask a studio editor to make changes.")
+    else:
+        project.can_edit = True
+    return project

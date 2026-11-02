@@ -17,7 +17,8 @@ from app.models import (
     SourceMaterial,
     User,
 )
-from app.routers.projects import ensure_owner
+from app.routers.projects import ensure_owner, ensure_editor
+from app.services.event_bus import publish
 from app.schemas import (
     DecisionCreate,
     DecisionOut,
@@ -66,7 +67,7 @@ def list_source_materials(project_id: int, db: Session = Depends(get_db), user: 
 
 @router.post("/projects/{project_id}/source-materials", response_model=SourceMaterialOut)
 def create_source_material(project_id: int, payload: SourceMaterialCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ensure_owner(project_id, db, user)
+    ensure_editor(project_id, db, user)
     row = SourceMaterial(project_id=project_id, **payload.model_dump())
     db.add(row); db.commit(); db.refresh(row)
     if row.content:
@@ -83,7 +84,7 @@ async def upload_source_material(
     user: User = Depends(get_current_user),
 ):
     """Upload a file as a source material. Extracts text content and persists the file to disk."""
-    ensure_owner(project_id, db, user)
+    ensure_editor(project_id, db, user)
     settings = get_settings()
 
     # Validate MIME type
@@ -144,7 +145,7 @@ def delete_source_material(material_id: int, db: Session = Depends(get_db), user
     row = db.query(SourceMaterial).filter(SourceMaterial.id == material_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Source material not found")
-    ensure_owner(row.project_id, db, user)
+    ensure_editor(row.project_id, db, user)
     # Delete file from disk if it exists
     if row.file_path:
         delete_file(row.file_path)
@@ -159,22 +160,24 @@ def list_feedback(project_id: int, db: Session = Depends(get_db), user: User = D
 
 
 @router.post("/projects/{project_id}/feedback", response_model=FeedbackItemOut)
-def create_feedback(project_id: int, payload: FeedbackItemCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ensure_owner(project_id, db, user)
+async def create_feedback(project_id: int, payload: FeedbackItemCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_editor(project_id, db, user)
     row = FeedbackItem(project_id=project_id, **payload.model_dump())
     db.add(row); db.commit(); db.refresh(row)
+    await publish(project_id, {"type": "client_feedback", "feedback_id": row.id, "output_id": row.output_document_id, "action": row.action})
     return row
 
 
 @router.patch("/feedback/{feedback_id}", response_model=FeedbackItemOut)
-def update_feedback(feedback_id: int, payload: FeedbackItemUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+async def update_feedback(feedback_id: int, payload: FeedbackItemUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     row = db.query(FeedbackItem).filter(FeedbackItem.id == feedback_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="Feedback item not found")
-    ensure_owner(row.project_id, db, user)
+    ensure_editor(row.project_id, db, user)
     if payload.status:
         row.status = payload.status
     db.commit(); db.refresh(row)
+    await publish(row.project_id, {"type": "feedback_updated", "feedback_id": row.id, "status": row.status})
     return row
 
 
@@ -186,7 +189,7 @@ def list_decisions(project_id: int, db: Session = Depends(get_db), user: User = 
 
 @router.post("/projects/{project_id}/decisions", response_model=DecisionOut)
 def create_decision(project_id: int, payload: DecisionCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ensure_owner(project_id, db, user)
+    ensure_editor(project_id, db, user)
     row = DecisionLog(
         project_id=project_id,
         decision=payload.decision,

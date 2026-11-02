@@ -1,69 +1,60 @@
+"""InDesign UXP scripts using explicit points and editable text frames.
+
+DOM setup follows Adobe's UXP document changes recipe:
+https://developer.adobe.com/indesign/uxp/resources/recipes/document-changes/
+"""
 import json
-from pathlib import Path
+import re
+from app.services.export_text import blocks, display_width, plain_inline
 
-_VISUAL_PRINCIPLES_PATH = Path(__file__).resolve().parent.parent.parent.parent.parent / "packages" / "visual-principles" / "frontend-principles.md"
 
-def _load_visual_principles() -> str:
-    try:
-        return _VISUAL_PRINCIPLES_PATH.read_text().strip()
-    except Exception:
-        return ""
+def esc(value:str)->str:
+    return json.dumps(value or '',ensure_ascii=True)
 
-def esc(value: str) -> str:
-    return json.dumps(value or "")
 
-def generate_idjs(deck: dict) -> str:
-    style = deck.get("style", {})
-    margin = style.get("margin", 48)
-    font_name = style.get("font", "Georgia")
-    accent_color = style.get("accent", "#1a1a1a")
-
-    lines = [
-        "// BrandStack Studio - InDesign IDJS Draft Export",
-        f"// Visual style: {style.get('visual_style', 'editorial_minimal')}",
-        f"// Grid: {style.get('grid', '12-column')}, Margin: {margin}px, Font: {font_name}",
-        "var doc = app.documents.add();",
-        "doc.documentPreferences.pageWidth = '1920px';",
-        "doc.documentPreferences.pageHeight = '1080px';",
-        f"var margin = {margin};",
-        f"var accentColor = '{accent_color}';",
-        f"var fontName = '{font_name}';",
-        "function addText(page, text, x, y, w, h, size) {",
-        "  var frame = page.textFrames.add();",
-        "  frame.geometricBounds = [y, x, y + h, x + w];",
-        "  frame.contents = text;",
-        "  frame.texts[0].pointSize = size;",
-        "  frame.texts[0].leading = size * 1.25;",
-        f"  try {{ frame.texts[0].appliedFont = app.fonts.itemByName(fontName); }} catch(e) {{}}",
-        "  return frame;",
-        "}",
-        "function box(page, x, y, w, h) {",
-        "  var r = page.rectangles.add();",
-        "  r.geometricBounds = [y, x, y + h, x + w];",
-        "  r.strokeWeight = 0.5;",
-        "  return r;",
-        "}",
-        "function accentLine(page, x, y, w) {",
-        "  var line = page.graphicLines.add();",
-        "  line.geometricBounds = [y, x, y, x + w];",
-        "  line.strokeWeight = 2;",
-        "  try { line.strokeColor = app.colors.itemByName(accentColor); } catch(e) {}",
-        "  return line;",
-        "}",
+def generate_idjs(deck:dict)->str:
+    style=deck.get('style',{});font=style.get('font','Georgia');accent=style.get('accent','#202D28')
+    if not re.fullmatch(r'#[0-9a-fA-F]{6}',accent):accent='#202D28'
+    margin=max(36,min(100,float(style.get('margin',48))))
+    lines=[
+        '// BrandStack Studio - InDesign UXP layout draft',
+        'var { app, MeasurementUnits, RulerOrigin, ColorModel, ColorSpace } = require("indesign");',
+        'var doc = app.documents.add();',
+        'doc.documentPreferences.facingPages = false;',
+        "doc.documentPreferences.pageWidth = '1440pt';",
+        "doc.documentPreferences.pageHeight = '810pt';",
+        'doc.viewPreferences.horizontalMeasurementUnits = MeasurementUnits.points;',
+        'doc.viewPreferences.verticalMeasurementUnits = MeasurementUnits.points;',
+        'doc.viewPreferences.rulerOrigin = RulerOrigin.pageOrigin;',
+        f'var fontName = {esc(font)};',
+        f'var accentHex = {esc(accent)};',
+        'var accent = doc.colors.add({name:"Studio accent",model:ColorModel.process,space:ColorSpace.RGB,colorValue:[parseInt(accentHex.slice(1,3),16),parseInt(accentHex.slice(3,5),16),parseInt(accentHex.slice(5,7),16)]});',
+        'function addText(page, text, x, y, width, height, size, colored) {',
+        '  var frame = page.textFrames.add();',
+        '  frame.geometricBounds = [y,x,y+height,x+width];',
+        '  frame.contents = text.replace(/\\n/g,"\\r");',
+        '  frame.texts.item(0).pointSize = size;',
+        '  frame.texts.item(0).leading = size*1.3;',
+        '  if(colored) frame.texts.item(0).fillColor = accent;',
+        '  try { frame.texts.item(0).appliedFont = app.fonts.item(fontName); } catch(e) {}',
+        '  doc.recompose();',
+        '  while(frame.overflows && size>12) {size-=1;frame.texts.item(0).pointSize=size;frame.texts.item(0).leading=size*1.3;doc.recompose();}',
+        '  return frame;',
+        '}',
     ]
-    for i, slide in enumerate(deck.get("slides", [])):
-        lines.append("var page = doc.pages.item(0);" if i == 0 else "var page = doc.pages.add();")
-        title = esc(slide.get("title", ""))
-        body = esc(slide.get("body", slide.get("subtitle", "")))
-        if slide.get("type") == "cover":
-            lines.append(f"addText(page, {title}, margin + 62, 360, 1200, 130, 56);")
-            lines.append(f"addText(page, {body}, margin + 66, 505, 1000, 60, 22);")
-            lines.append(f"box(page, 1280, 120, 460, 720);")
-            lines.append(f"accentLine(page, margin + 62, 340, 120);")
-        else:
-            lines.append(f"addText(page, {title}, margin + 62, 110, 1300, 80, 34);")
-            lines.append(f"addText(page, {body}, margin + 67, 230, 920, 650, 18);")
-            lines.append(f"box(page, 1120, 230, 620, 520);")
-            lines.append(f"accentLine(page, margin + 62, 95, 80);")
-        lines.append(f"addText(page, {esc(str(i+1).zfill(2))}, 1920 - margin - 80, 1080 - margin - 20, 80, 40, 12);")
-    return "\n".join(lines)
+    for index,slide in enumerate(deck.get('slides',[])):
+        lines.append('var page = doc.pages.item(0);' if index==0 else 'var page = doc.pages.add();')
+        title=slide.get('title','');cover=slide.get('type')=='cover'
+        size=24 if display_width(title)>220 else 32 if display_width(title)>110 else 48 if cover else 36
+        lines.append(f'addText(page,{esc(title)},{margin},{170 if cover else margin},{1440-margin*2},{350 if cover else 160},{size},true);')
+        raw=slide.get('body',slide.get('subtitle',''))
+        content=[]
+        for block in blocks(raw):
+            if block.kind=='rule':continue
+            if block.kind=='table':content.extend(' | '.join(plain_inline(cell) for cell in row) for row in block.rows)
+            else:content.append(('• ' if block.kind=='bullet' else '')+plain_inline(block.text))
+        body='\n\n'.join(content)
+        lines.append(f'addText(page,{esc(body)},{margin},{560 if cover else margin+190},{1440-margin*2},{100 if cover else 810-margin*2-230},{24 if cover else 18},false);')
+        lines.append(f'addText(page,{esc(str(index+1).zfill(2))},{1440-margin-80},{810-margin},80,24,12,false);')
+    lines.append('doc.recompose();')
+    return '\n'.join(lines)

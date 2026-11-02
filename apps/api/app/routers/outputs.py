@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.deps import get_current_user
 from app.models import ApprovalRecord, Critique, OutputDocument, OutputVersion, ProviderKey, User
-from app.routers.projects import ensure_owner
+from app.routers.projects import ensure_owner, ensure_editor
 from app.schemas import ApprovalAction, ApprovalRecordOut, AskAIRequest, AskAIOut, CritiqueOut, CritiqueRequest, OutputCreate, OutputOut, OutputStatusUpdate, OutputUpdate, OutputVersionOut
 from app.services.model_router import ModelRouter
 from app.services.prompts import build_critique_prompt, parse_critique_scores, validate_critique_scores
@@ -36,6 +36,11 @@ def ensure_output(output_id: int, db: Session, user: User) -> OutputDocument:
     ensure_owner(row.project_id, db, user)
     return row
 
+def ensure_output_editor(output_id: int, db: Session, user: User) -> OutputDocument:
+    row = ensure_output(output_id, db, user)
+    ensure_editor(row.project_id, db, user)
+    return row
+
 @router.get("/projects/{project_id}/outputs", response_model=list[OutputOut])
 def list_outputs(project_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     ensure_owner(project_id, db, user)
@@ -43,7 +48,7 @@ def list_outputs(project_id: int, db: Session = Depends(get_db), user: User = De
 
 @router.post("/projects/{project_id}/outputs", response_model=OutputOut)
 async def create_output(project_id: int, payload: OutputCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     row = OutputDocument(project_id=project.id, title=payload.title, output_type=payload.output_type, content_markdown=payload.content_markdown, content_json=json.dumps(payload.content_json), agent_id=payload.agent_id, model_id=payload.model_id)
     if payload.content_markdown.strip():
         complete_step(project, payload.output_type)
@@ -58,7 +63,10 @@ async def update_output_status(output_id: int, payload: OutputStatusUpdate, db: 
     valid_statuses = {"draft", "reviewed", "approved", "rejected", "used_in_deck"}
     if payload.status not in valid_statuses:
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid_statuses}")
-    row = ensure_output(output_id, db, user)
+    row = ensure_output_editor(output_id, db, user)
+    if payload.status != row.status and payload.status in {"reviewed", "approved", "rejected"}:
+        action = {"reviewed": "submitted", "approved": "approved", "rejected": "rejected"}[payload.status]
+        db.add(ApprovalRecord(output_document_id=row.id, user_id=user.id, action=action, comment="Status updated by the studio", stage=payload.status))
     row.status = payload.status
     db.commit(); db.refresh(row)
     await publish(row.project_id, {"type": "output_status_changed", "output_id": row.id, "status": row.status, "user": user.name})
@@ -66,7 +74,8 @@ async def update_output_status(output_id: int, payload: OutputStatusUpdate, db: 
 
 @router.put("/outputs/{output_id}", response_model=OutputOut)
 async def update_output(output_id: int, payload: OutputUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    row = ensure_output(output_id, db, user)
+    row = ensure_output_editor(output_id, db, user)
+    changed = row.content_markdown != payload.content_markdown or bool(payload.title and row.title != payload.title)
     db.add(OutputVersion(
         output_document_id=row.id,
         version=row.version,
@@ -77,6 +86,10 @@ async def update_output(output_id: int, payload: OutputUpdate, db: Session = Dep
         row.title = payload.title
     row.content_markdown = payload.content_markdown
     row.content_json = json.dumps(payload.content_json)
+    if changed and row.status in {"reviewed", "approved", "used_in_deck", "rejected"}:
+        # Approval belongs to the reviewed revision. Keep new work private until
+        # the studio deliberately submits it for the next review.
+        row.status = "draft"
     row.updated_at = datetime.now(timezone.utc)
     db.commit(); db.refresh(row)
     # Generate embedding (best-effort, non-blocking)
@@ -106,14 +119,14 @@ async def output_events(
                 if await request.is_disconnected():
                     break
                 try:
-                    event = await asyncio.wait_for(q.get(), timeout=30.0)
+                    event = await asyncio.wait_for(q.get(), timeout=15.0)
                     yield f"event: {event.get('type', 'change')}\ndata: {json.dumps(event)}\n\n"
                 except asyncio.TimeoutError:
                     yield f"event: ping\ndata: {json.dumps({'ts': datetime.now(timezone.utc).isoformat()})}\n\n"
         finally:
             unsubscribe(project_id, q)
 
-    return StreamingResponse(event_generator(), media_type="text/event-stream")
+    return StreamingResponse(event_generator(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
 @router.get("/outputs/{output_id}/versions", response_model=list[OutputVersionOut])
@@ -123,7 +136,7 @@ def list_output_versions(output_id: int, db: Session = Depends(get_db), user: Us
 
 @router.post("/outputs/{output_id}/critique", response_model=CritiqueOut)
 async def critique_output(output_id: int, payload: CritiqueRequest = CritiqueRequest(), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    row = ensure_output(output_id, db, user)
+    row = ensure_output_editor(output_id, db, user)
     context = row.project.brief.content_markdown if row.project.brief else row.project.name
     messages = build_critique_prompt(row.content_markdown, context, mode=payload.mode)
 
@@ -150,7 +163,7 @@ async def critique_output(output_id: int, payload: CritiqueRequest = CritiqueReq
 
 @router.post("/outputs/{output_id}/submit", response_model=OutputOut)
 async def submit_for_review(output_id: int, payload: ApprovalAction = ApprovalAction(), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    row = ensure_output(output_id, db, user)
+    row = ensure_output_editor(output_id, db, user)
     if row.status != "draft":
         raise HTTPException(status_code=400, detail=f"Cannot submit output with status '{row.status}'. Must be 'draft'.")
     row.status = "reviewed"
@@ -162,7 +175,7 @@ async def submit_for_review(output_id: int, payload: ApprovalAction = ApprovalAc
 
 @router.post("/outputs/{output_id}/approve", response_model=OutputOut)
 async def approve_output(output_id: int, payload: ApprovalAction = ApprovalAction(), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    row = ensure_output(output_id, db, user)
+    row = ensure_output_editor(output_id, db, user)
     if row.status != "reviewed":
         raise HTTPException(status_code=400, detail=f"Cannot approve output with status '{row.status}'. Must be 'reviewed'.")
     row.status = "approved"
@@ -174,7 +187,7 @@ async def approve_output(output_id: int, payload: ApprovalAction = ApprovalActio
 
 @router.post("/outputs/{output_id}/reject", response_model=OutputOut)
 async def reject_output(output_id: int, payload: ApprovalAction = ApprovalAction(), db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    row = ensure_output(output_id, db, user)
+    row = ensure_output_editor(output_id, db, user)
     if row.status != "reviewed":
         raise HTTPException(status_code=400, detail=f"Cannot reject output with status '{row.status}'. Must be 'reviewed'.")
     row.status = "rejected"
@@ -197,7 +210,7 @@ def list_approvals(output_id: int, db: Session = Depends(get_db), user: User = D
             "user_id": r.user_id,
             "action": r.action,
             "comment": r.comment,
-            "user_name": u.name if u else "",
+            "user_name": (r.signer_name or "Client") if r.client_access_id is not None else (u.name if u else ""),
             "signature_text": r.signature_text,
             "signer_name": r.signer_name,
             "signer_email": r.signer_email,

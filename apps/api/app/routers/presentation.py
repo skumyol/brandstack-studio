@@ -7,7 +7,8 @@ from app.core.security import decode_access_token
 from app.db.session import get_db
 from app.deps import get_current_user
 from app.models import ChatMessage, ClientAccess, OutputDocument, Project, User
-from app.routers.projects import ensure_owner
+from app.routers.projects import ensure_owner, ensure_editor
+from app.routers.client_access import _get_access
 from app.services.event_bus import publish
 from app.services.model_router import ModelRouter
 from app.services.presentation_rooms import create_room, get_room, join_room, close_room
@@ -30,23 +31,27 @@ async def broadcast(room, message, *, clients=True, presenter=True):
 
 def _client_access(room_id: str, token: str, db: Session):
     room = get_room(room_id)
-    access = db.query(ClientAccess).filter(ClientAccess.token == token).first()
+    access = _get_access(token, db)
     if not room or not access or access.project_id != room.project_id:
         raise HTTPException(status_code=404, detail="Presentation room or access link not found")
     return room, access
 
 @router.post("/projects/{project_id}/presentation/start")
 def start_presentation(project_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    ensure_owner(project_id, db, user)
+    ensure_editor(project_id, db, user)
     room = create_room(project_id, user.id)
     return {"room_id": room.room_id, "join_url": f"/client/live/{room.room_id}"}
 
 @router.post("/presentation/{room_id}/end")
-def end_presentation(room_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+async def end_presentation(room_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     room = get_room(room_id)
     if not room: raise HTTPException(status_code=404, detail="Presentation room not found")
-    ensure_owner(room.project_id, db, user)
+    ensure_editor(room.project_id, db, user)
+    await broadcast(room, {"type": "room_ended"})
     close_room(room_id)
+    for connection in list(room.presenter_connections) + list(room.client_connections.values()):
+        try: await connection.close(code=1000)
+        except Exception: pass
     return {"ok": True}
 
 @router.get("/presentation/{room_id}/status")
@@ -63,11 +68,24 @@ async def presenter_socket(websocket: WebSocket, room_id: str, db: Session = Dep
     user = db.query(User).filter(User.id == int(subject)).first() if subject and subject.isdigit() else None
     if not room or not user or room.presenter_token != str(user.id):
         await websocket.close(code=1008); return
+    try:
+        ensure_editor(room.project_id, db, user)
+    except HTTPException:
+        await websocket.close(code=1008); return
+    presenter_user_id = user.id
     await websocket.accept(); room.presenter_connections.add(websocket)
     await websocket.send_json({"type": "presenter_status", "current_slide": room.current_slide, "client_count": len(room.client_connections)})
     try:
         while True:
             message = await websocket.receive_json(); kind = message.get("type")
+            db.expire_all()
+            user = db.query(User).filter(User.id == presenter_user_id).first()
+            if not user:
+                await websocket.close(code=1008); return
+            try:
+                ensure_editor(room.project_id, db, user)
+            except HTTPException:
+                await websocket.close(code=1008); return
             if kind == "slide_change":
                 room.current_slide = max(0, int(message.get("slide_index", 0)))
                 await broadcast(room, {"type": "slide_change", "slide_index": room.current_slide}, presenter=False)
@@ -76,16 +94,29 @@ async def presenter_socket(websocket: WebSocket, room_id: str, db: Session = Dep
                 await broadcast(room, {"type": "slide_state", "state": room.slide_state}, presenter=False)
             elif kind == "revision_approved":
                 output = db.query(OutputDocument).filter(OutputDocument.id == message.get("output_id"), OutputDocument.project_id == room.project_id).first()
-                if output and message.get("content"):
+                if output and isinstance(message.get("content"), str) and message["content"]:
                     from app.models import OutputVersion
-                    db.add(OutputVersion(output_document_id=output.id, version=output.version, content_markdown=output.content_markdown)); output.version += 1; output.content_markdown = message["content"]; db.commit()
+                    db.add(OutputVersion(output_document_id=output.id, version=output.version, content_markdown=output.content_markdown))
+                    if output.content_markdown != message["content"]:
+                        # Applying a revision in the live room explicitly shares
+                        # it for review, but cannot carry an older approval.
+                        output.status = "reviewed"
+                    output.version += 1
+                    output.content_markdown = message["content"]
+                    db.commit()
+                    await publish(room.project_id, {"type": "output_updated", "output_id": output.id, "title": output.title, "version": output.version, "user": user.name})
                     await broadcast(room, {"type": "revision_applied", "output_id": output.id, "content": output.content_markdown})
     except WebSocketDisconnect:
+        pass
+    finally:
         room.presenter_connections.discard(websocket)
 
 @router.websocket("/presentation/{room_id}/client/{token}")
 async def client_socket(websocket: WebSocket, room_id: str, token: str, db: Session = Depends(get_db)):
-    room = get_room(room_id); access = db.query(ClientAccess).filter(ClientAccess.token == token).first()
+    room = get_room(room_id)
+    try: access = _get_access(token, db)
+    except HTTPException:
+        await websocket.close(code=1008); return
     if not room or not access or access.project_id != room.project_id:
         await websocket.close(code=1008); return
     await websocket.accept(); join_room(room_id, token); room.client_connections[token] = websocket
@@ -94,6 +125,16 @@ async def client_socket(websocket: WebSocket, room_id: str, token: str, db: Sess
     try:
         while True:
             message = await websocket.receive_json(); kind = message.get("type")
+            db.expire_all()
+            try: _get_access(token, db)
+            except HTTPException:
+                await websocket.send_json({"type": "access_revoked"})
+                await websocket.close(code=1008)
+                break
+            if not get_room(room_id):
+                await websocket.send_json({"type": "room_ended"})
+                await websocket.close(code=1000)
+                break
             if kind == "reaction":
                 reaction = {"token": token, "reaction": message.get("reaction", "question"), "ts": time.time()}; room.reactions.append(reaction)
                 await broadcast(room, {"type": "reaction", **reaction}, clients=False)
@@ -105,24 +146,32 @@ async def client_socket(websocket: WebSocket, room_id: str, token: str, db: Sess
                 _last_questions[token] = now
                 question = str(message.get("question", ""))[:1000]
                 project = db.query(Project).filter(Project.id == room.project_id).first(); owner = db.query(User).filter(User.id == project.owner_id).first()
-                context = project.brief.content_markdown if project and project.brief else project.name
+                shared_outputs = db.query(OutputDocument).filter(OutputDocument.project_id == room.project_id, OutputDocument.status.in_(["reviewed", "approved", "used_in_deck"])).order_by(OutputDocument.id.asc()).all()
+                context = "\n\n".join(f"{output.title}\n{output.content_markdown}" for output in shared_outputs) or project.name
                 router = ModelRouter(db, owner)
                 from app.services.model_routing import resolve_model
                 provider, model = resolve_model("auto", "auto", "presentation", list(router._get_all_keys().keys()))
-                answer = await router.complete(provider, model, [{"role":"system","content":"Answer the client's question based on project context. Be concise, professional, and avoid jargon."},{"role":"user","content":f"Context:\n{context[:8000]}\n\nQuestion: {question}"}])
+                try:
+                    answer = await router.complete(provider, model, [{"role":"system","content":"Answer the client's question based on project context. Be concise, professional, and avoid jargon."},{"role":"user","content":f"Context:\n{context[:8000]}\n\nQuestion: {question}"}])
+                except Exception:
+                    await websocket.send_json({"type":"qa_error", "message":"The answer could not be generated. Your question is kept; try again shortly."})
+                    continue
                 db.add(ChatMessage(project_id=room.project_id, user_id=owner.id, role="assistant", content=f"Q: {question}\nA: {answer}", provider="auto", model="auto", agent="client_qa", workflow_step="presentation", thread_id=0)); db.commit()
                 await broadcast(room, {"type":"qa_answer", "question": question, "answer": answer})
             elif kind == "revision_request":
                 await broadcast(room, {"type":"revision_request", "token": token, "output_id": message.get("output_id"), "instruction": message.get("instruction", "")}, clients=False)
     except WebSocketDisconnect:
-        room.client_connections.pop(token, None); room.client_tokens.discard(token)
+        pass
+    finally:
+        if room.client_connections.get(token) is websocket:
+            room.client_connections.pop(token, None); room.client_tokens.discard(token)
         await broadcast(room, {"type": "client_count", "client_count": len(room.client_connections)}, clients=False)
 
 @router.post("/presentation/{room_id}/revise")
 async def revise_presentation(room_id: str, payload: RevisionRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     room = get_room(room_id)
     if not room: raise HTTPException(status_code=404, detail="Presentation room not found")
-    ensure_owner(room.project_id, db, user)
+    ensure_editor(room.project_id, db, user)
     output = db.query(OutputDocument).filter(OutputDocument.id == payload.output_id, OutputDocument.project_id == room.project_id).first()
     if not output: raise HTTPException(status_code=404, detail="Output not found")
     router = ModelRouter(db, user)

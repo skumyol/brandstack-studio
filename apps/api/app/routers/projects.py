@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func, desc
 from app.db.session import get_db
-from app.deps import get_current_user, ensure_project_access, ensure_org_member
+from app.deps import get_current_user, ensure_project_access, ensure_org_member, visible_projects
 from app.models import BriefVersion, ChatMessage, Critique, DecisionLog, FeedbackItem, OrgMember, OutputDocument, Project, ProjectBrief, SourceMaterial, User, WorkflowStep
 from app.schemas import BriefOut, BriefUpsert, BriefVersionOut, ProjectCreate, ProjectOut, WorkflowStepOut, WorkflowStepUpdate, WorkflowStepCreate, WorkflowStepReorder
 from app.services.prompts import get_brief_template, get_brief_fields, brief_fields_to_markdown, build_brief_generation_prompt, get_workflow_steps
@@ -21,31 +21,22 @@ async def search_context(q: str, db: Session = Depends(get_db), user: User = Dep
     return {"query": q, "results": results}
 
 
-def ensure_owner(project_id: int, db: Session, user: User) -> Project:
-    """Backward-compatible — owner-only access check."""
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        raise HTTPException(status_code=404, detail="Project not found")
-    if project.owner_id != user.id:
-        if project.org_id:
-            member = db.query(OrgMember).filter(OrgMember.org_id == project.org_id, OrgMember.user_id == user.id).first()
-            if member:
-                return project
-        raise HTTPException(status_code=404, detail="Project not found")
-    return project
+def ensure_owner(project_id: int, db: Session, user: User, min_role: str = "viewer") -> Project:
+    """Compatibility entry point for the shared project access policy."""
+    return ensure_project_access(project_id, db, user, min_role)
+
+
+def ensure_editor(project_id: int, db: Session, user: User) -> Project:
+    return ensure_owner(project_id, db, user, min_role="member")
 
 @router.get("", response_model=list[ProjectOut])
 def list_projects(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    # Owned projects
-    owned = db.query(Project).filter(Project.owner_id == user.id)
-    # Org projects
     org_member_rows = db.query(OrgMember).filter(OrgMember.user_id == user.id).all()
-    org_ids = [m.org_id for m in org_member_rows]
-    query = owned
-    if org_ids:
-        from sqlalchemy import or_
-        query = db.query(Project).filter(or_(Project.owner_id == user.id, Project.org_id.in_(org_ids)))
-    return query.order_by(Project.updated_at.desc()).all()
+    projects = visible_projects(db, user).order_by(Project.updated_at.desc()).all()
+    roles = {member.org_id: member.role for member in org_member_rows}
+    for project in projects:
+        project.can_edit = roles.get(project.org_id) in {"member", "admin", "owner"} if project.org_id else True
+    return projects
 
 @router.post("", response_model=ProjectOut)
 def create_project(payload: ProjectCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
@@ -71,7 +62,7 @@ def get_brief(project_id: int, db: Session = Depends(get_db), user: User = Depen
 
 @router.put("/{project_id}/brief", response_model=BriefOut)
 def upsert_brief(project_id: int, payload: BriefUpsert, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     brief = project.brief or ProjectBrief(project_id=project.id)
     # Snapshot old version before updating
     if brief.id and brief.content_markdown:
@@ -109,7 +100,7 @@ def list_brief_versions(project_id: int, db: Session = Depends(get_db), user: Us
 @router.post("/{project_id}/brief/versions/{version}/restore", response_model=BriefOut)
 def restore_brief_version(project_id: int, version: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Restore a previous brief version. Creates a new version with the old content."""
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     brief = project.brief or ProjectBrief(project_id=project.id)
     old_version = db.query(BriefVersion).filter(
         BriefVersion.brief_id == brief.id,
@@ -143,7 +134,7 @@ def get_workflow(project_id: int, db: Session = Depends(get_db), user: User = De
 
 @router.patch("/{project_id}/workflow/{step_key}", response_model=list[WorkflowStepOut])
 async def update_workflow_step(project_id: int, step_key: str, payload: WorkflowStepUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     mark_step_status(project, step_key, payload.status)
     db.commit()
     steps = normalize_workflow(project)
@@ -156,7 +147,7 @@ async def update_workflow_step(project_id: int, step_key: str, payload: Workflow
 @router.post("/{project_id}/workflow", response_model=list[WorkflowStepOut])
 def add_workflow_step_endpoint(project_id: int, payload: WorkflowStepCreate, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Add a new custom workflow step to a project."""
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     add_workflow_step(project, payload.step_key, payload.label)
     db.commit()
     return normalize_workflow(project)
@@ -164,7 +155,7 @@ def add_workflow_step_endpoint(project_id: int, payload: WorkflowStepCreate, db:
 @router.delete("/{project_id}/workflow/{step_key}", response_model=list[WorkflowStepOut])
 def remove_workflow_step_endpoint(project_id: int, step_key: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Remove a workflow step from a project."""
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     remove_workflow_step(project, step_key)
     db.commit()
     return _normalize_statuses(ordered_steps(project))
@@ -172,7 +163,7 @@ def remove_workflow_step_endpoint(project_id: int, step_key: str, db: Session = 
 @router.put("/{project_id}/workflow/reorder", response_model=list[WorkflowStepOut])
 def reorder_workflow_endpoint(project_id: int, payload: WorkflowStepReorder, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Reorder workflow steps."""
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     reorder_workflow_steps(project, payload.step_keys)
     db.commit()
     return normalize_workflow(project)
@@ -203,7 +194,7 @@ async def generate_brief(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    project = ensure_owner(project_id, db, user)
+    project = ensure_editor(project_id, db, user)
     provider = payload.get("provider", "mock")
     model = payload.get("model", "mock-brandstack")
 
@@ -513,12 +504,7 @@ def get_project_analytics(project_id: int, db: Session = Depends(get_db), user: 
 @router.get("/dashboard/stats")
 def get_dashboard_stats(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Get aggregated stats across all user's projects for the dashboard."""
-    user_projects = db.query(Project).filter(
-        (Project.owner_id == user.id) |
-        (Project.org_id.in_(
-            db.query(OrgMember.org_id).filter(OrgMember.user_id == user.id)
-        ))
-    ).all()
+    user_projects = visible_projects(db, user).all()
 
     project_ids = [p.id for p in user_projects]
 
