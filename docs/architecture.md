@@ -143,7 +143,7 @@ Task-aware auto-selection of provider and model based on workflow step.
 
 - **Step categories**: `extraction` (intake, client_review), `structured` (deck_outline, client_email), `strategy` (positioning, naming, brand_story), `critique` (critique), `creative` (brainstorm).
 - **Model tiers**: Each provider has `strong` and `economy` models.
-- **Provider priority**: Best-first ordering per category (e.g., strategy: OpenAI, Anthropic, NVIDIA, Qwen, DeepSeek, OpenRouter).
+- **Routing policy** (`MODEL_ROUTING_POLICY`): `openrouter_first` (default) sends every Auto request to OpenRouter when that key exists, then falls back in category order. `category` uses the per-category best-first lists (e.g., strategy: OpenAI, Anthropic, NVIDIA, Qwen, DeepSeek, OpenRouter).
 - **Resolution**: When `provider="auto"` or `model="auto"`, `resolve_model()` picks the best available provider+model for the step category.
 - **Hermes bypass**: When `agent="hermes"`, returns `("hermes", "hermes-general")` — Hermes manages its own provider.
 

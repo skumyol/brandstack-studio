@@ -4,8 +4,10 @@ from app.services.model_routing import (
     get_step_category,
     STEP_CATEGORIES,
     MODEL_TIERS,
-    PROVIDER_PRIORITY,
+    CATEGORY_PROVIDER_PRIORITY,
     CATEGORY_TIER,
+    DEFAULT_ROUTING_POLICY,
+    provider_priority,
 )
 
 
@@ -115,21 +117,88 @@ class TestResolveModel:
         """OpenRouter has same model for both tiers — should work."""
         p, m = resolve_model("openrouter", "auto", "positioning", ["openrouter"])
         assert p == "openrouter"
-        assert m == "meta-llama/llama-3.3-70b-instruct:free"
+        assert m == MODEL_TIERS["openrouter"]["strong"] == MODEL_TIERS["openrouter"]["economy"]
 
 
-class TestProviderPriority:
+ALL_KEYS = ["openrouter", "openai", "anthropic", "nvidia", "deepseek", "qwen"]
+
+
+class TestCategoryPriority:
+    """Best-first lists used by the "category" routing policy."""
+
     def test_strategy_prefers_openai(self):
-        assert PROVIDER_PRIORITY["strategy"][0] == "openai"
+        assert CATEGORY_PROVIDER_PRIORITY["strategy"][0] == "openai"
 
     def test_critique_prefers_anthropic(self):
-        assert PROVIDER_PRIORITY["critique"][0] == "anthropic"
+        assert CATEGORY_PROVIDER_PRIORITY["critique"][0] == "anthropic"
 
     def test_extraction_prefers_deepseek(self):
-        assert PROVIDER_PRIORITY["extraction"][0] == "deepseek"
+        assert CATEGORY_PROVIDER_PRIORITY["extraction"][0] == "deepseek"
 
     def test_creative_prefers_nvidia(self):
-        assert PROVIDER_PRIORITY["creative"][0] == "nvidia"
+        assert CATEGORY_PROVIDER_PRIORITY["creative"][0] == "nvidia"
+
+    def test_structured_prefers_openai(self):
+        assert CATEGORY_PROVIDER_PRIORITY["structured"][0] == "openai"
+
+
+class TestRoutingPolicy:
+    def test_default_policy_is_openrouter_first(self):
+        assert DEFAULT_ROUTING_POLICY == "openrouter_first"
+
+    def test_settings_default_matches(self):
+        from app.core.config import Settings
+        assert Settings().model_routing_policy == "openrouter_first"
+
+    @pytest.mark.parametrize("category", list(CATEGORY_PROVIDER_PRIORITY))
+    def test_openrouter_first_puts_openrouter_first_once(self, category):
+        order = provider_priority(category, "openrouter_first")
+        assert order[0] == "openrouter"
+        assert order.count("openrouter") == 1
+        assert order[1:] == [p for p in CATEGORY_PROVIDER_PRIORITY[category] if p != "openrouter"]
+
+    @pytest.mark.parametrize("category", list(CATEGORY_PROVIDER_PRIORITY))
+    def test_category_policy_uses_category_order(self, category):
+        assert provider_priority(category, "category") == CATEGORY_PROVIDER_PRIORITY[category]
+
+    def test_unknown_policy_falls_back_to_default(self):
+        assert provider_priority("strategy", "bogus") == provider_priority("strategy", "openrouter_first")
+
+    def test_unknown_category_uses_strategy(self):
+        assert provider_priority("presentation", "category") == CATEGORY_PROVIDER_PRIORITY["strategy"]
+
+    @pytest.mark.parametrize("step,expected", [
+        ("positioning", "openai"),
+        ("critique", "anthropic"),
+        ("intake", "deepseek"),
+        ("brainstorm", "nvidia"),
+        ("deck_outline", "openai"),
+    ])
+    def test_category_policy_resolves_specialist_with_all_keys(self, step, expected):
+        p, _ = resolve_model("auto", "auto", step, ALL_KEYS, policy="category")
+        assert p == expected
+
+    @pytest.mark.parametrize("step", ["positioning", "critique", "intake", "brainstorm", "deck_outline"])
+    def test_openrouter_first_resolves_openrouter_with_all_keys(self, step):
+        p, m = resolve_model("auto", "auto", step, ALL_KEYS, policy="openrouter_first")
+        assert p == "openrouter"
+        assert m == MODEL_TIERS["openrouter"]["strong"]
+
+    def test_openrouter_first_without_openrouter_key_uses_category_order(self):
+        p, _ = resolve_model("auto", "auto", "critique", ["nvidia", "anthropic", "openai"], policy="openrouter_first")
+        assert p == "anthropic"
+
+    def test_policy_read_from_settings(self, monkeypatch):
+        from app.core.config import get_settings
+        monkeypatch.setattr(get_settings(), "model_routing_policy", "category")
+        p, _ = resolve_model("auto", "auto", "critique", ALL_KEYS)
+        assert p == "anthropic"
+        monkeypatch.setattr(get_settings(), "model_routing_policy", "openrouter_first")
+        p, _ = resolve_model("auto", "auto", "critique", ALL_KEYS)
+        assert p == "openrouter"
+
+    def test_explicit_choice_ignores_policy(self):
+        assert resolve_model("deepseek", "deepseek-chat", "critique", ALL_KEYS, policy="openrouter_first") == ("deepseek", "deepseek-chat")
 
 
 class TestCategoryTier:

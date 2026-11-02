@@ -71,7 +71,7 @@ New accounts without saved provider keys show an explicit **Preview mode** notic
 ### 5c. Model Selection
 
 Users can select a specific provider+model or use **Auto (step-aware)** mode:
-- **Auto** — `model_routing.py` resolves the best provider+model based on the workflow step's cognitive category (extraction, structured, strategy, critique, creative) and which provider keys are available
+- **Auto** — `model_routing.py` resolves the best provider+model based on the workflow step's cognitive category (extraction, structured, strategy, critique, creative) and which provider keys are available. With the default `MODEL_ROUTING_POLICY=openrouter_first`, an OpenRouter key always wins; set `category` to route each step type to its specialist provider
 - Each provider has strong and economy model tiers, selected by step category
 
 ### 5d. Tool Calling

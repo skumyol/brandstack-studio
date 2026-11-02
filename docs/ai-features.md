@@ -111,11 +111,20 @@ Each provider has a "strong" model (deep reasoning) and an "economy" model (chea
 | Provider | Strong | Economy |
 |----------|--------|---------|
 | nvidia | mistral-large-3-675b | mistral-medium-3.5-128b |
-| openrouter | llama-3.3-70b | llama-3.3-70b |
+| openrouter | deepseek-v4-pro | deepseek-v4-pro |
 | openai | gpt-4.1 | gpt-4.1-mini |
 | anthropic | claude-3-5-sonnet | claude-3-5-sonnet |
 | deepseek | deepseek-reasoner | deepseek-chat |
 | qwen | qwen-max | qwen-plus |
+
+### Routing Policy
+
+`MODEL_ROUTING_POLICY` decides which provider Auto picks:
+
+- **`openrouter_first`** (default): if the user has an OpenRouter key, Auto always uses it, which means one bill, one rate-limit pool, and predictable cost. Without an OpenRouter key, Auto uses the category order below.
+- **`category`**: Auto uses the category order below, sending each step type to its specialist provider whenever that key exists.
+
+An explicit provider/model choice in the picker always bypasses the policy.
 
 ### Provider Priority by Category
 

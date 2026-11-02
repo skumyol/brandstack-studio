@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # LLM provider defaults
     openrouter_referer: str = "http://localhost:4567"
     anthropic_max_tokens: int = 4000
+    # Auto model routing: "openrouter_first" (default) or "category".
+    # See app/services/model_routing.py.
+    model_routing_policy: str = "openrouter_first"
 
     # Hermes Agent (Phase 17)
     hermes_enabled: bool = False

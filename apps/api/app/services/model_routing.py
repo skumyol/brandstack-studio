@@ -72,15 +72,44 @@ MODEL_TIERS: dict[str, dict[str, str]] = {
 }
 
 # ── Provider priority by category ────────────────────────────────────────────
-# Best-first ordering. Resolution picks the first available provider.
+# Best-first ordering per category, used by the "category" routing policy.
 
-PROVIDER_PRIORITY: dict[str, list[str]] = {
-    "strategy": ["openrouter", "openai", "anthropic", "nvidia", "qwen", "deepseek"],
-    "critique": ["openrouter", "anthropic", "openai", "nvidia", "deepseek", "qwen"],
-    "extraction": ["openrouter", "deepseek", "qwen", "nvidia", "openai"],
-    "structured": ["openrouter", "openai", "deepseek", "qwen", "nvidia"],
-    "creative": ["openrouter", "nvidia", "anthropic", "openai", "qwen", "deepseek"],
+CATEGORY_PROVIDER_PRIORITY: dict[str, list[str]] = {
+    "strategy": ["openai", "anthropic", "nvidia", "qwen", "deepseek", "openrouter"],
+    "critique": ["anthropic", "openai", "nvidia", "deepseek", "qwen", "openrouter"],
+    "extraction": ["deepseek", "qwen", "nvidia", "openai", "openrouter"],
+    "structured": ["openai", "deepseek", "qwen", "nvidia", "openrouter"],
+    "creative": ["nvidia", "anthropic", "openai", "qwen", "deepseek", "openrouter"],
 }
+
+# ── Routing policy ───────────────────────────────────────────────────────────
+# "openrouter_first" (default): when an OpenRouter key exists, Auto always uses
+#   it — one bill, one rate-limit pool, predictable cost. Other providers follow
+#   in category order.
+# "category": Auto uses the category's best-first list above, so strategy goes
+#   to OpenAI, critique to Anthropic, extraction to DeepSeek, creative to NVIDIA
+#   whenever those keys exist.
+# Set via MODEL_ROUTING_POLICY.
+
+ROUTING_POLICIES = ("openrouter_first", "category")
+DEFAULT_ROUTING_POLICY = "openrouter_first"
+
+
+def _with_openrouter_first(priority: list[str]) -> list[str]:
+    return ["openrouter"] + [p for p in priority if p != "openrouter"]
+
+
+def provider_priority(category: str, policy: str | None = None) -> list[str]:
+    """Best-first provider list for a category under the given routing policy."""
+    if policy is None:
+        from app.core.config import get_settings
+        policy = get_settings().model_routing_policy
+    if policy not in ROUTING_POLICIES:
+        log.warning(f"Unknown MODEL_ROUTING_POLICY={policy!r}; using {DEFAULT_ROUTING_POLICY}")
+        policy = DEFAULT_ROUTING_POLICY
+    base = CATEGORY_PROVIDER_PRIORITY.get(category, CATEGORY_PROVIDER_PRIORITY[DEFAULT_CATEGORY])
+    return _with_openrouter_first(base) if policy == "openrouter_first" else list(base)
+
 
 # ── Tier selection by category ───────────────────────────────────────────────
 
@@ -103,11 +132,13 @@ def resolve_model(
     workflow_step: str,
     available_providers: list[str],
     agent: str = "",
+    policy: str | None = None,
 ) -> tuple[str, str]:
     """Resolve (provider, model) for a chat request.
 
     - If agent is "hermes": bypass normal routing, return ("hermes", "hermes-general").
-    - If provider is "auto": pick best available provider for the step category.
+    - If provider is "auto": pick best available provider for the step category
+      under the routing policy (MODEL_ROUTING_POLICY unless `policy` is given).
     - If model is "auto": pick the right tier from the (resolved) provider.
     - Otherwise: return as-is (user's explicit choice).
     """
@@ -122,7 +153,7 @@ def resolve_model(
 
     # Resolve provider
     if provider == "auto":
-        priority = PROVIDER_PRIORITY.get(category, PROVIDER_PRIORITY[DEFAULT_CATEGORY])
+        priority = provider_priority(category, policy)
         resolved_provider = next(
             (p for p in priority if p in available_providers),
             available_providers[0] if available_providers else "mock",
