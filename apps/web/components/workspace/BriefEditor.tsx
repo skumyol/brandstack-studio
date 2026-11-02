@@ -1,5 +1,5 @@
 "use client";
-import { api } from "@/lib/api";
+import { api, listBriefVersions, restoreBriefVersion, generateBriefDraft, BriefVersionOut } from "@/lib/api";
 import { useEffect, useState, useRef } from "react";
 
 type BriefField = { key: string; label: string; type: "text" | "textarea"; placeholder: string };
@@ -25,6 +25,12 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
     ? Object.keys({ ...savedFields, ...fieldValues }).some(key => (savedFields[key] || "") !== (fieldValues[key] || ""))
     : markdown !== savedMarkdown;
   const [autoFilled, setAutoFilled] = useState(false);
+  const [versions, setVersions] = useState<BriefVersionOut[]>([]);
+  const [showVersions, setShowVersions] = useState(false);
+  const [versionsLoading, setVersionsLoading] = useState(false);
+  const [versionsError, setVersionsError] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [generateNotice, setGenerateNotice] = useState("");
 
   useEffect(() => {
     const generation = ++generationRef.current;
@@ -140,6 +146,84 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
     }
   }
 
+  function applyBriefContent(contentMarkdown: string, contentJson: unknown) {
+    let parsedJson: any = {};
+    try { parsedJson = typeof contentJson === "string" ? JSON.parse(contentJson) : (contentJson || {}); } catch {}
+    if (parsedJson.fields) {
+      setFieldValues(parsedJson.fields);
+      setSavedFields({ ...parsedJson.fields });
+      setMode("structured");
+    } else {
+      setFieldValues({});
+      setSavedFields({});
+      setMode("markdown");
+    }
+    setMarkdown(contentMarkdown || "");
+    setSavedMarkdown(contentMarkdown || "");
+  }
+
+  async function loadVersions() {
+    setVersionsLoading(true);
+    setVersionsError("");
+    try {
+      setVersions(await listBriefVersions(projectId));
+    } catch (err) {
+      setVersionsError(err instanceof Error ? err.message : "Could not load brief versions.");
+    } finally {
+      setVersionsLoading(false);
+    }
+  }
+
+  function toggleVersions() {
+    if (showVersions) { setShowVersions(false); return; }
+    setShowVersions(true);
+    void loadVersions();
+  }
+
+  async function restoreVersion(version: number) {
+    if (savingRef.current) return;
+    const generation = generationRef.current;
+    setError("");
+    try {
+      const restored = await restoreBriefVersion(projectId, version);
+      if (generation !== generationRef.current) return;
+      applyBriefContent(restored.content_markdown, restored.content_json);
+      setSaved(true);
+      noticeTimers.current.push(setTimeout(() => setSaved(false), 1600));
+      void loadVersions();
+    } catch (err) {
+      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not restore this version. Please try again.");
+    }
+  }
+
+  async function draftFromConversations() {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    const generation = generationRef.current;
+    setGenerating(true);
+    setError("");
+    setGenerateNotice("");
+    try {
+      const res = await generateBriefDraft(projectId);
+      if (generation !== generationRef.current) return;
+      const generated = res.generated || {};
+      const merged = { ...fieldValues };
+      let count = 0;
+      for (const [key, value] of Object.entries(generated)) {
+        if ((fieldValues[key] || "") === (savedFields[key] || "") && merged[key] !== value) { merged[key] = value; count++; }
+      }
+      setFieldValues(merged);
+      setGenerateNotice(`AI filled ${count} field${count === 1 ? "" : "s"} from your conversations. Review and save when ready.`);
+    } catch (err) {
+      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not draft the brief. Please try again.");
+    } finally {
+      if (generation === generationRef.current) {
+        savingRef.current = false;
+        setGenerating(false);
+      }
+    }
+  }
+
   // Listen for brief_updated events from chat stream (auto-extraction at intake step)
   useEffect(() => {
     function handleBriefUpdated() {
@@ -190,6 +274,22 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
               >MD</button>
             </div>
           )}
+          {expanded && mode === "structured" && (
+            <button
+              className="rounded-full border border-line px-2.5 py-1 text-xs transition hover:bg-stonepanel"
+              onClick={draftFromConversations}
+              disabled={saving || generating}
+              title="Fill empty brief fields from your brainstorm and chat conversations"
+            >{generating ? "Drafting…" : "Draft from conversations"}</button>
+          )}
+          {expanded && (
+            <button
+              aria-expanded={showVersions}
+              className={`rounded-full border px-2.5 py-1 text-xs transition ${showVersions ? "border-ink bg-ink text-paper" : "border-line hover:bg-stonepanel"}`}
+              onClick={toggleVersions}
+              disabled={versionsLoading}
+            >{versionsLoading ? "Loading…" : "History"}</button>
+          )}
           {autoFilled && (
             <span className="text-xs font-medium text-emerald-600">auto-filled from chat</span>
           )}
@@ -204,6 +304,24 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
       {error && <p role="alert" className="px-4 pb-2 text-xs text-red-700">{error}</p>}
       {expanded && (
         <div className="max-h-[280px] overflow-y-auto px-4 pb-3">
+          {generateNotice && <p role="status" className="mb-2 text-xs text-emerald-700">{generateNotice}</p>}
+          {showVersions && (
+            <div className="mb-3 max-h-40 space-y-1 overflow-y-auto rounded-md border border-line bg-white/60 p-2">
+              {versionsLoading && <p role="status" className="p-1 text-xs text-muted">Loading versions…</p>}
+              {versionsError && <p role="alert" className="p-1 text-xs text-red-700">{versionsError} <button className="underline" onClick={() => void loadVersions()}>Retry</button></p>}
+              {!versionsLoading && !versionsError && versions.length === 0 && (
+                <p className="p-1 text-xs text-muted">No earlier versions. Saved revisions will appear here.</p>
+              )}
+              {versions.map(v => (
+                <div key={v.id} className="flex items-center gap-2 rounded bg-stonepanel/50 px-2 py-1">
+                  <span className="text-xs font-medium">v{v.version}</span>
+                  <span className="flex-1 truncate text-xs text-muted">{new Date(v.created_at).toLocaleString()}</span>
+                  <span className="rounded-full bg-white px-1.5 py-0.5 text-xs text-muted">{v.source === "auto_extract" ? "Auto" : "Manual"}</span>
+                  <button className="text-xs text-accent underline" onClick={() => void restoreVersion(v.version)} disabled={saving || generating}>Restore</button>
+                </div>
+              ))}
+            </div>
+          )}
           {totalFields > 0 && mode === "structured" && (
             <div className="mb-2 flex items-center gap-2 text-xs text-muted">
               <div className="h-1 flex-1 overflow-hidden rounded-full bg-line">

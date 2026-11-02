@@ -360,8 +360,8 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                   </select>
                   <button className="text-accent hover:underline" disabled={pending[`critique:${output.id}`]} onClick={() => void runCritique(output.id)}>Critique</button>
                   <button className="text-muted hover:text-ink" onClick={() => startEdit(output)}>Edit</button>
-                  <button className="text-muted hover:text-ink" disabled={pending[`versions:${output.id}`]} onClick={() => void loadVersions(output.id)}>History</button>
-                  <button className="text-muted hover:text-ink" disabled={pending[`approvals:${output.id}`]} onClick={() => void loadApprovals(output.id)}>Approvals</button>
+                  <button className="text-muted hover:text-ink" aria-expanded={showVersions === output.id} disabled={pending[`versions:${output.id}`]} onClick={() => { if (showVersions === output.id) { setShowVersions(null); } else { void loadVersions(output.id); } }}>History</button>
+                  <button className="text-muted hover:text-ink" aria-expanded={showApprovals === output.id} disabled={pending[`approvals:${output.id}`]} onClick={() => { if (showApprovals === output.id) { setShowApprovals(null); } else { void loadApprovals(output.id); } }}>Approvals</button>
                   {output.status === "draft" && <button className="text-blue-600 hover:underline" disabled={pending[`submit:${output.id}`]} onClick={() => void submitForReview(output.id)}>Submit</button>}
                   {output.status === "reviewed" && <button className="text-green-600 hover:underline" disabled={pending[`approve:${output.id}`]} onClick={() => void approveOutput(output.id)}>Approve</button>}
                   {output.status === "reviewed" && <button className="text-red-600 hover:underline" disabled={pending[`reject:${output.id}`]} onClick={() => void rejectOutput(output.id)}>Reject</button>}

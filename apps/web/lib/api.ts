@@ -203,3 +203,13 @@ export type BriefVersionOut = {
 export async function listBriefVersions(projectId: number): Promise<BriefVersionOut[]> {
   return api<BriefVersionOut[]>(`/projects/${projectId}/brief/versions`);
 }
+
+export async function restoreBriefVersion(projectId: number, version: number): Promise<BriefOut> {
+  return api<BriefOut>(`/projects/${projectId}/brief/versions/${version}/restore`, { method: "POST" });
+}
+
+export async function generateBriefDraft(projectId: number, provider: string = "auto", model: string = "auto"): Promise<{ fields: Record<string, string>; generated: Record<string, string>; raw: string }> {
+  return api(`/projects/${projectId}/brief/generate`, { method: "POST", body: JSON.stringify({ provider, model }) });
+}
+
+export type BriefOut = { id: number; project_id: number; content_markdown: string; content_json: string; version: number; updated_at: string };
