@@ -81,7 +81,7 @@ test.describe('Project Workspace', () => {
   });
 
   test('workflow sidebar shows steps', async ({ page }) => {
-    await expect(page.locator('text=Project Intake')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: /Project Intake/ }).first()).toBeVisible({ timeout: 5000 });
   });
 
   test('chat panel shows guided suggestion', async ({ page }) => {
