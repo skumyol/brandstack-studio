@@ -262,7 +262,8 @@ class TestCheckpointer:
         """The workflow graph should be compiled with a checkpointer."""
         import app.services.workflow_graph as wg
 
-        mock_saver = MagicMock()
+        from langgraph.checkpoint.base import BaseCheckpointSaver
+        mock_saver = MagicMock(spec=BaseCheckpointSaver)
         def mock_get_checkpointer():
             return mock_saver
 
