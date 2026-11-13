@@ -1,8 +1,18 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #F7F7F2;
+  --color-stonepanel: #EEEFE8;
+  --color-ink: #202D28;
+  --color-muted: #666D65;
+  --color-line: #DCDFD5;
+  --color-accent: #365B47;
+  --shadow-studio: 0 2px 8px rgba(32,45,40,0.025);
+}
 
 @layer base {
+  /* v4 borders default to currentColor; keep the studio line color. */
+  *, ::before, ::after, ::backdrop { border-color: var(--color-line); }
   html { color-scheme: light; }
   body { @apply bg-paper text-ink; font-family: Arial, Helvetica, sans-serif; -webkit-font-smoothing: antialiased; }
   ::selection { background: #DCE8D8; color: #202D28; }
