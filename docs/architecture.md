@@ -116,7 +116,7 @@ Subprocess wrapper for the Hermes generalist agent runtime.
 - **Step summaries**: AI-generated summaries of completed workflow steps, saved as output documents
 - **Task-aware temperature**: `STEP_TEMPERATURES` map varies temperature by workflow step type
 - **Task-aware model routing**: `model_routing.py` resolves provider+model by step category (extraction/structured/strategy/critique/creative) when `auto` is selected
-- **Source of truth**: `STEP_INSTRUCTIONS` generated from `brandstack_back/commands/*.md` via `scripts/generate_workflow_knowledge.py`
+- **Source of truth**: `STEP_INSTRUCTIONS`, chat playbooks and Hermes skills are generated from this repository's `packages/workflow-commands/*.md` via `scripts/generate_workflow_knowledge.py`. CI rejects drift and missing command/skill files.
 
 ### Intent Classification (`app/services/intent_classifier.py`)
 
@@ -157,6 +157,7 @@ Task-aware auto-selection of provider and model based on workflow step.
 - outputs (versioning, CRUD, approval workflow)
 - critiques (red team + internal modes)
 - exports (Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, PPTX)
+- InDesign panel copy-back (project editor access, source-output scope checks, persisted request IDs, separate unapproved drafts)
 - organizations (CRUD, team management, roles)
 - client access (token-based external sharing, feedback)
 - style profiles (per-org visual style overrides)

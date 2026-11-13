@@ -7,7 +7,7 @@ BrandStack Studio includes:
 - Next.js frontend
 - user login/register
 - per-user encrypted API keys for NVIDIA, OpenRouter, DeepSeek, OpenAI, Anthropic, Qwen
-- multi-provider model router with fallback chain (NVIDIA → OpenRouter → DeepSeek)
+- multi-provider model router with fallback chain (OpenRouter → DeepSeek → NVIDIA), preserving image capabilities
 - LangGraph workflow orchestration with streaming SSE
 - tiered context retrieval with token budgets and step summaries
 - 10 agent personas (brand strategist, hospitality specialist, naming director, Hermes generalist, etc.)
@@ -97,7 +97,46 @@ Email: demo@brandstack.dev
 Password: password123
 ```
 
-Default provider is NVIDIA (if `NVIDIA_API_KEY` is set). OpenRouter is seeded as fallback.
+Auto uses OpenRouter by default when its key is configured: DeepSeek for
+strategy and Qwen for image inputs. Explicit model selections are respected.
+
+## Container verification
+
+The API image builds from the repository root so it includes the master
+prompt, workflow playbooks, Hermes skills and deck schema:
+
+```bash
+docker build -t brandstack-api-check -f apps/api/Dockerfile .
+docker run --rm \
+  --env APP_SECRET=container-verification-only-never-use-in-production \
+  --env JWT_SECRET=container-jwt-verification-only \
+  --env ENCRYPTION_KEY=container-encryption-verification-only \
+  --mount "type=bind,source=$PWD/scripts/check_api_container.py,target=/tmp/check_api_container.py,readonly" \
+  --entrypoint /app/apps/api/.venv/bin/python \
+  brandstack-api-check /tmp/check_api_container.py
+```
+
+This isolated check uses a disposable account and mock responses. It verifies
+production cookie flags, every export endpoint and SQLite checkpoint recovery
+after an API process restart. Use real independent secrets for a deployment.
+The container runs as UID 10001 and stores its database/checkpoints in
+`/app/data` and uploads in `/app/uploads`; existing mounted data must be writable
+by that UID. Back up any database left in an old container's `/app/brandstack.db`
+before replacing it, since that old path was outside the persistent volume.
+
+CI runs backend tests, knowledge drift checks, both container builds and the
+production API smoke check. Canonical workflow commands live in
+`packages/workflow-commands`; no sibling repository is needed.
+
+To verify the real Next.js proxy locally, also build the web image and run:
+
+```bash
+docker build -t brandstack-web-check -f apps/web/Dockerfile apps/web
+python3 scripts/check_container_stack.py
+```
+
+The script creates isolated containers and a private network, checks cookies,
+incremental SSE and authenticated rate limits, then removes its test resources.
 
 ## Full User Flow
 

@@ -55,7 +55,7 @@ Config comes from `app/core/config.py` (pydantic-settings, reads `.env`). The de
 
 ### Generated prompt knowledge (don't hand-edit)
 
-`STEP_INSTRUCTIONS` in `apps/api/app/services/prompts.py` and `packages/hermes-skills/brandstack/*.md` are **generated** from `../brandstack_back/commands/*.md`. That directory is a sibling of this repo, not part of it. Edit the command files and rerun the generator. CI (`.github/workflows/skill-drift-check.yml`) fails on drift. The `AGENTS` persona dict in `prompts.py` is hand-maintained. The master prompt is `packages/prompts/brandstack-master.md`.
+`STEP_INSTRUCTIONS` in `apps/api/app/services/prompts.py`, the chat step playbooks in `packages/prompts/steps/*.md`, and `packages/hermes-skills/brandstack/*.md` are **generated** from `packages/workflow-commands/*.md`. These canonical commands are versioned here so clean checkouts and CI need no sibling repository. `build_chat_prompt` layers master prompt → agent persona → step playbook → the user's active prompt override (`PromptTemplate`, Settings → AI) → project context; see `docs/source-of-truth.md`. Edit the command files and rerun the generator. CI (`.github/workflows/skill-drift-check.yml`) fails on drift or missing command/skill files. The `AGENTS` persona dict in `prompts.py` is hand-maintained. The master prompt is `packages/prompts/brandstack-master.md`.
 
 ### Frontend
 
@@ -68,11 +68,7 @@ Config comes from `app/core/config.py` (pydantic-settings, reads `.env`). The de
 
 Backend tests (`apps/api/tests/conftest.py`) use an in-memory SQLite `StaticPool` and inject `test_session_factory` into `graph_nodes` and the middleware. They also reset the checkpointer and graph singletons, the Hermes semaphore, and rate limiting before each test. Use the `client` and `auth_headers` fixtures. Integration tests in `tests/integration/` load keys from the root or `apps/api` `.env` and skip when none are present.
 
-Importing `app.main` runs `create_all` and the inline migrations against `DATABASE_URL`, and the default is the dev `./brandstack.db`. Its `-wal`/`-shm` files are tracked in git, so a test run dirties them. Set `DATABASE_URL=sqlite:////tmp/x.db CHECKPOINTER_DB_PATH=/tmp/x_ckpt.db` when running tests outside the main dev checkout, and never commit those files.
-
-Auto model routing follows `MODEL_ROUTING_POLICY` (`openrouter_first` by default, or `category`). Usage is billed inside `ModelRouter`: `complete()` and `complete_with_tools()` record usage themselves, so pass `usage={"project_id": ..., "agent": ..., "workflow_step": ...}` instead of calling `record_llm_usage` after them. After a stream, call `record_llm_usage` on the **same** router instance, so a fallback provider is billed correctly.
-
-Deployment is manual; there is no CI deploy. `docs/release-checklist.md` lists the steps local tests can't prove: the paid-provider integration run, `scripts/verify_deployment.py` against the deployed URL, and the native InDesign check.
+Routing policy is documented in `docs/release-checklist.md`: OpenRouter-first remains the default, category routing is opt-in, and pinned models win. Short analytical questions retain the workflow tier; only recognised simple follow-ups use the fast tier. The routing suite passes against this policy.
 
 ## Design and product docs
 
