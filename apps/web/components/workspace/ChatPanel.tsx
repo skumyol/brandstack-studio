@@ -17,8 +17,8 @@ const agents = [
   { id: "client_partner", label: "Client Partner", desc: "Frame work for client approval" },
   { id: "project_manager", label: "Project Manager", desc: "Scope, timeline, actions, decisions" },
   { id: "red_team_critic", label: "Red Team Critic", desc: "Challenge weak logic, cliches, risks" },
-  { id: "hermes", label: "Hermes (Generalist)", desc: "Full-stack brand agent with skills + tools" },
-  { id: "auto", label: "Auto (Intent)", desc: "AI classifies your message and picks the right agent" },
+  { id: "hermes", label: "Generalist (Hermes)", desc: "All-round brand agent that can use skills and tools" },
+  { id: "auto", label: "Auto: pick for me", desc: "Reads your message and chooses the best-suited agent" },
 ];
 
 const STEP_AGENT_MAP: Record<string, string> = {
@@ -50,8 +50,11 @@ interface Message {
     model?: string;
     agent?: string;
     validation?: { valid: boolean; errors: string[]; warnings: string[]; missing_sections: string[] };
-    critique?: { scores: Record<string, string>; critique: string };
+    critique?: { scores: Record<string, string>; critique: string; status?: "complete" | "timed_out" | "invalid" | "failed" };
     regenerating?: boolean;
+    regeneration_failed?: string;
+    firstDraft?: string;
+    status?: string;
     tool_calls?: { tool: string; args: Record<string, any>; status: "running" | "done"; result?: string }[];
   };
 }
@@ -65,11 +68,12 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [streaming, setStreaming] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [savingIdx, setSavingIdx] = useState<number | null>(null);
+  const [savedIdx, setSavedIdx] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [resumable, setResumable] = useState<string | null>(null);
   const [lastFailedMessage, setLastFailedMessage] = useState<string | null>(null);
-  const [guidance, setGuidance] = useState<{ step_key: string; label: string; suggestion: string; suggestions?: string[]; context?: { has_brief: boolean; outputs_for_step: number; chats_for_step: number; next_step: { step_key: string; label: string } | null } } | null>(null);
+  const [guidance, setGuidance] = useState<{ step_key: string; label: string; suggestion: string; suggestions?: string[]; tips?: string[]; context?: { has_brief: boolean; outputs_for_step: number; chats_for_step: number; next_step: { step_key: string; label: string } | null } } | null>(null);
   const [showSearch, setShowSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<{ project_name: string; project_id: number; output_type: string; title: string; excerpt: string; score: number }[]>([]);
@@ -261,7 +265,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
 
   useEffect(() => {
     let cancelled = false;
-    api<{ step_key: string; label: string; suggestion: string; suggestions?: string[]; context?: { has_brief: boolean; outputs_for_step: number; chats_for_step: number; next_step: { step_key: string; label: string } | null } }>(`/projects/${projectId}/next-step`)
+    api<{ step_key: string; label: string; suggestion: string; suggestions?: string[]; tips?: string[]; context?: { has_brief: boolean; outputs_for_step: number; chats_for_step: number; next_step: { step_key: string; label: string } | null } }>(`/projects/${projectId}/next-step?step=${encodeURIComponent(activeStep)}`)
       .then(value => { if (!cancelled) setGuidance(value); })
       .catch(() => { if (!cancelled) setGuidance(null); });
     return () => { cancelled = true; };
@@ -423,6 +427,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
       let buffer = "";
       let currentEvent = "";
       let streamDone = false;
+      let streamFailed = false;
 
       abortRef.current = () => {
         abortController.abort();
@@ -462,7 +467,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                   if (last?.role === "assistant") {
                     return [
                       ...prev.slice(0, -1),
-                      { ...last, content: last.content + parsed.text, streaming: true }
+                      { ...last, content: last.content + parsed.text, streaming: true, metadata: last.metadata?.status ? { ...last.metadata, status: undefined } : last.metadata }
                     ];
                   }
                   return prev;
@@ -506,9 +511,12 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                   window.dispatchEvent(new Event("brief_updated"));
                 }
               } else if (currentEvent === "error" && parsed.error) {
+                streamFailed = true;
                 setError(parsed.error);
                 setMessage(userMsg);
-                setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+                setResumable(null);
+                setLastFailedMessage(uploads.length ? null : userMsg);
+                setMessages(prev => prev.filter(m => !m.streaming || m.content.trim()).map(m => m.streaming ? { ...m, streaming: false } : m));
               } else if (currentEvent === "validation") {
                 setMessages(prev => {
                   const last = prev[prev.length - 1];
@@ -537,8 +545,20 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                   if (last?.role === "assistant") {
                     return [
                       ...prev.slice(0, -1),
-                      { ...last, content: "", streaming: true, metadata: { ...last.metadata, regenerating: true } }
+                      { ...last, content: "", streaming: true, metadata: { ...last.metadata, regenerating: true, firstDraft: last.content } }
                     ];
+                  }
+                  return prev;
+                });
+              } else if (currentEvent === "regenerate_failed") {
+                setMessages(prev => prev.map((item, index) => index === prev.length - 1 && item.role === "assistant"
+                  ? { ...item, metadata: { ...item.metadata, regenerating: false, regeneration_failed: parsed.message } }
+                  : item));
+              } else if (currentEvent === "status" && parsed.message) {
+                setMessages(prev => {
+                  const last = prev[prev.length - 1];
+                  if (last?.role === "assistant") {
+                    return [...prev.slice(0, -1), { ...last, metadata: { ...last.metadata, status: parsed.message } }];
                   }
                   return prev;
                 });
@@ -589,7 +609,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
           }
         }
       }
-      if (!streamDone && isCurrent() && receivedChunksRef.current > 0) {
+      if (!streamDone && !streamFailed && isCurrent() && receivedChunksRef.current > 0) {
         // Stream ended without a done event — treat as a dropped stream and offer resume.
         setResumable(String(threadId));
         setError("The response was cut off before it finished.");
@@ -629,20 +649,34 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
     } finally { if (isCurrent()) { sendingRef.current = false; setStreaming(false); } }
   }
 
-  async function saveMessage(content: string) {
-    setSaving(true);
+  async function saveMessage(content: string, idx: number) {
+    setSavingIdx(idx);
+    setSavedIdx(null);
     try {
       await onSaveOutput(content);
+      setSavedIdx(idx);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the output. Try again.");
     } finally {
-      setSaving(false);
+      setSavingIdx(null);
     }
+  }
+
+  function applySuggestion(text: string) {
+    setMessage(text);
+    requestAnimationFrame(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(text.length, text.length);
+      autoResize();
+    });
   }
 
   async function resumeStream() {
     const threadId = resumable;
     if (!threadId || streaming) return;
+    const originalRequest = [...messages].reverse().find(item => item.role === "user")?.content;
     const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
     setStreaming(true);
     setError("");
@@ -691,7 +725,10 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                 if (parsed.brief_updated) window.dispatchEvent(new Event("brief_updated"));
               } else if (currentEvent === "error" && parsed.error) {
                 setError(parsed.error);
-                setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+                setResumable(null);
+                setLastFailedMessage(originalRequest || null);
+                if (originalRequest) setMessage(prev => prev || originalRequest);
+                setMessages(prev => prev.filter(m => !(m.streaming && !m.content)).map(m => m.streaming ? { ...m, streaming: false } : m));
               } else if (currentEvent === "validation" || currentEvent === "critique") {
                 setMessages(prev => {
                   const last = prev[prev.length - 1];
@@ -702,6 +739,10 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                   const last = prev[prev.length - 1];
                   return last?.role === "assistant" ? [...prev.slice(0, -1), { ...last, content: "", streaming: true, metadata: { ...last.metadata, regenerating: true } }] : prev;
                 });
+              } else if (currentEvent === "regenerate_failed") {
+                setMessages(prev => prev.map((item, index) => index === prev.length - 1 && item.role === "assistant"
+                  ? { ...item, metadata: { ...item.metadata, regenerating: false, regeneration_failed: parsed.message } }
+                  : item));
               }
             } catch (e) { /* ignore parse errors */ }
           }
@@ -813,6 +854,14 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
     }
   }
 
+  const stepLabel = guidance?.step_key === activeStep && guidance.label ? guidance.label : activeStep.replace(/_/g, " ");
+  const followUps = [
+    { label: "Full deliverable", prompt: `Produce the full ${stepLabel} deliverable in the step format, using the brief, saved outputs, and everything we've discussed.` },
+    { label: "Sharpen", prompt: "Make this sharper and more specific to this project: cut generic language, add concrete project truths, and keep the same structure." },
+    { label: "Red-team it", prompt: "Red-team this: what would a skeptical client or operator challenge first? Be specific, then suggest fixes." },
+    { label: "Client-ready short version", prompt: "Give me a client-ready short version of this, under 120 words." },
+  ];
+
   return (
     <section className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-line bg-white px-4 py-3">
@@ -826,13 +875,12 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
             title={agent === "hermes" ? "Hermes manages its own provider" : "Model selection. Auto picks the best model for each workflow step"}
             onChange={(p, m) => { setProvider(p); setModel(m); }}
           />
-          <button className="text-xs text-muted hover:text-ink" onClick={() => setShowSearch(!showSearch)} disabled={streaming}>Search projects</button>
-          <div className="ml-auto flex items-center gap-1.5">
-            {(() => { const a = agents.find(x => x.id === agent); return a ? <span className="text-xs text-muted hidden sm:inline">{a.desc}</span> : null; })()}
-            <select className="input px-2 py-0.5 text-xs" value={agent} onChange={e => setAgent(e.target.value)} disabled={streaming || classifying} title="Each agent persona has different expertise">
-              {agents.filter(a => a.id !== "hermes" || hermesEnabled).map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+          <div className="ml-auto flex min-w-0 items-center gap-1.5">
+            {(() => { const a = agents.find(x => x.id === agent); return a ? <span className="hidden truncate whitespace-nowrap text-xs text-muted xl:inline">{a.desc}</span> : null; })()}
+            <select aria-label="Agent" className="input max-w-[11rem] px-2 py-0.5 text-xs sm:max-w-none" value={agent} onChange={e => setAgent(e.target.value)} disabled={streaming || classifying} title={agents.find(x => x.id === agent)?.desc || "Each agent persona has different expertise"}>
+              {agents.filter(a => a.id !== "hermes" || hermesEnabled).map(a => <option key={a.id} value={a.id}>{a.id === STEP_AGENT_MAP[activeStep] ? `${a.label} (recommended)` : a.label}</option>)}
             </select>
-            {classifying && <span className="text-xs text-accent animate-pulse">Classifying...</span>}
+            {classifying && <span className="text-xs text-accent animate-pulse">Choosing an agent…</span>}
           </div>
         </div>
         <div className="mt-1 flex items-center gap-1.5">
@@ -862,6 +910,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               <Trash2 className="h-3 w-3" /> Clear
             </button>
           )}
+          <button className="ml-auto text-xs text-muted hover:text-ink" onClick={() => setShowSearch(!showSearch)} disabled={streaming} aria-expanded={showSearch}>Search projects</button>
         </div>
       </div>
       {showThreadList && threads.length > 0 && (
@@ -980,27 +1029,33 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                 </div>
               )}
             </div>
+            {guidance.tips && guidance.tips.length > 0 && (
+              <ul className="mt-2 space-y-0.5 text-xs text-muted">
+                {guidance.tips.map((tip, i) => <li key={i}>{tip}</li>)}
+              </ul>
+            )}
             {guidance.suggestions && guidance.suggestions.length > 0 ? (
               <div className="mt-2 space-y-1.5">
+                <p className="text-xs text-muted">Start with a prompt:</p>
                 {guidance.suggestions.map((s, i) => (
                   <button
                     key={i}
-                    className="block w-full rounded-lg bg-white/60 px-2.5 py-1.5 text-left text-xs text-ink/80 hover:bg-white hover:text-accent transition"
-                    onClick={() => { setMessage(s); }}
+                    className={`block w-full rounded-lg border px-2.5 py-1.5 text-left text-xs transition hover:bg-white hover:text-accent ${i === 0 ? "border-accent/30 bg-white text-ink" : "border-transparent bg-white/60 text-ink/80"}`}
+                    onClick={() => applySuggestion(s)}
                     disabled={streaming}
                   >
                     {s}
                   </button>
                 ))}
               </div>
-            ) : (
+            ) : guidance.suggestion ? (
               <>
                 <p className="mt-1 text-xs text-muted">{guidance.suggestion}</p>
-                <button className="mt-1.5 text-xs text-accent hover:underline" onClick={() => { setMessage(guidance.suggestion); }} disabled={streaming}>
+                <button className="mt-1.5 text-xs text-accent hover:underline" onClick={() => applySuggestion(guidance.suggestion)} disabled={streaming}>
                   Use suggestion →
                 </button>
               </>
-            )}
+            ) : null}
             {guidance.context?.next_step && (
               <div className="mt-2 border-t border-line pt-2 text-xs text-muted">
                 Next up: <span className="text-accent">{guidance.context.next_step.label}</span>
@@ -1014,6 +1069,14 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               {m.role === "user" ? "You" : m.preview ? "Preview response" : (m.metadata?.agent?.replace(/_/g, " ") || "Assistant")}
               {m.streaming && <span className="inline-flex items-center gap-1"><span className="h-1 w-1 animate-pulse rounded-full bg-emerald-500"></span></span>}
             </div>
+            {m.role === "assistant" && m.streaming && !m.content && !m.metadata?.regenerating && (
+              <p role="status" className="mt-3 animate-pulse text-sm text-muted">
+                {m.metadata?.tool_calls?.some(tc => tc.status === "running") ? "Looking things up…" : m.metadata?.status || "Reading the brief and saved outputs, then drafting…"}
+              </p>
+            )}
+            {m.role === "assistant" && m.streaming && m.content && m.metadata?.status && !m.metadata?.regenerating && (
+              <p role="status" className="mt-2 animate-pulse text-xs text-muted">{m.metadata.status}</p>
+            )}
             {m.role === "assistant"
               ? <MarkdownText content={m.content} className="mt-3 text-sm" />
               : <pre className="mt-1 whitespace-pre-wrap font-sans text-sm leading-6">{m.content}</pre>
@@ -1034,8 +1097,17 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                 ))}
               </div>
             )}
-            {m.role === "assistant" && m.streaming && m.metadata?.regenerating && (
-              <p className="mt-1.5 text-xs text-amber-600">Regenerating the response…</p>
+            {m.role === "assistant" && m.metadata?.regenerating && (
+              <p className="mt-1.5 text-xs text-amber-700">{m.streaming ? "Self-critique found weak spots. Writing an improved version…" : "Improved after self-critique."}</p>
+            )}
+            {m.role === "assistant" && m.metadata?.regeneration_failed && (
+              <p className="mt-2 text-xs text-amber-800" role="status">{m.metadata.regeneration_failed}</p>
+            )}
+            {m.role === "assistant" && m.metadata?.critique?.status && m.metadata.critique.status !== "complete" && (
+              <p className="mt-2 text-xs text-amber-800" role="status">Automatic review incomplete. Review this draft before sharing it.</p>
+            )}
+            {m.role === "assistant" && m.metadata?.firstDraft && !m.streaming && (
+              <details className="mt-1.5 text-xs"><summary className="cursor-pointer text-muted hover:text-ink">Show first draft</summary><div className="mt-1 rounded-md border border-line p-2"><MarkdownText content={m.metadata.firstDraft} className="text-xs" /></div></details>
             )}
             {m.role === "assistant" && m.metadata?.validation && (m.metadata.validation.errors.length > 0 || m.metadata.validation.warnings.length > 0 || m.metadata.validation.missing_sections.length > 0) && (
               <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
@@ -1050,9 +1122,10 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
             {m.role === "assistant" && m.metadata?.critique && (
               <div className="mt-2">
                 {Object.keys(m.metadata.critique.scores || {}).length > 0 && (
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {m.metadata.regenerating && <span className="mr-1 text-xs text-muted">First-draft scores:</span>}
                     {Object.entries(m.metadata.critique.scores).map(([key, val]) => (
-                      <span key={key} className={`rounded-full px-1.5 py-0.5 text-xs uppercase tracking-wider ${val === "Strong" ? "bg-emerald-100 text-emerald-700" : val === "Medium" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{key.replace(/_/g, " ")}: {val}</span>
+                      <span key={key} className={`rounded-full px-1.5 py-0.5 text-xs uppercase tracking-wider ${String(val).toLowerCase() === "strong" ? "bg-emerald-100 text-emerald-700" : String(val).toLowerCase() === "medium" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{key.replace(/_/g, " ")}: {val}</span>
                     ))}
                   </div>
                 )}
@@ -1062,10 +1135,21 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               </div>
             )}
             {m.role === "assistant" && !m.streaming && m.content && (
-              <button className="mt-2 flex items-center gap-1 text-xs text-accent hover:underline" onClick={() => void saveMessage(m.content)} disabled={saving || streaming}>
-                <Save className="h-3 w-3" />
-                {saving ? "Saving…" : "Save as output"}
-              </button>
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <button className="flex min-h-8 items-center gap-1 text-xs text-accent hover:underline" onClick={() => void saveMessage(m.content, idx)} disabled={savingIdx !== null || streaming}>
+                  <Save className="h-3 w-3" aria-hidden="true" />
+                  {savingIdx === idx ? "Saving…" : savedIdx === idx ? "Saved to outputs" : "Save as output"}
+                </button>
+                {idx === messages.length - 1 && !streaming && !m.preview && (
+                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Follow-up actions">
+                    {followUps.map(f => (
+                      <button key={f.label} className="min-h-8 rounded-full border border-line px-2.5 py-0.5 text-xs text-muted transition hover:border-ink/30 hover:text-ink" onClick={() => void send(f.prompt)} disabled={loadingMore || threadBusy || historyLoading || processingUpload}>
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         ))}
@@ -1094,8 +1178,8 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
         )}
         <div ref={messagesEndRef} />
       </div>
-      <div className="shrink-0 border-t border-line bg-white p-3 sm:p-4">
-        <div className="mb-2 flex flex-wrap items-center gap-2">
+      <div className="shrink-0 border-t border-line bg-white px-3 pb-3 pt-2 sm:p-4">
+        <div className="mb-1.5 flex flex-wrap items-center gap-2 sm:mb-2">
           <input ref={fileInputRef} type="file" accept=".pdf,image/png,image/jpeg,image/webp,image/gif,text/plain" onChange={handleFileUpload} className="hidden" />
           <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleImageUpload} className="hidden" />
           <button className="flex items-center gap-1 text-xs text-muted hover:text-ink px-2.5 py-1" onClick={() => fileInputRef.current?.click()} disabled={streaming || processingUpload}>
@@ -1109,7 +1193,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
           )}
         </div>
         <div className="flex gap-2">
-          <textarea ref={textareaRef} className="input min-h-[64px] max-h-[140px] py-3 text-sm resize-none" aria-label="Chat message" value={message} onChange={e => { setMessage(e.target.value); autoResize(); }} disabled={streaming} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} onPaste={handlePaste} placeholder={uploads.length > 0 ? "Describe what you want AI to analyze (or just press Send)..." : "Ask anything..."} />
+          <textarea ref={textareaRef} className="input min-h-[48px] max-h-[140px] resize-none py-2.5 text-sm sm:min-h-[64px] sm:py-3" aria-label="Chat message" value={message} onChange={e => { setMessage(e.target.value); autoResize(); }} disabled={streaming} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} onPaste={handlePaste} placeholder={uploads.length > 0 ? "Describe what you want AI to analyze (or just press Send)…" : `Ask about ${stepLabel}, or ask for the full deliverable…`} />
           {streaming ? (
             <button className="studio-button self-end bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs flex items-center gap-1" onClick={cancelStream}>
               <Square className="h-3 w-3" /> Stop

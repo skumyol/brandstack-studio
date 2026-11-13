@@ -196,7 +196,7 @@ export function BrainstormPanel({ projectId, onSaveContext }: { projectId: numbe
               } else if (currentEvent === "error" && parsed.error) {
                 setError(parsed.error);
                 setMessage(userMsg);
-                setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
+                setMessages(prev => prev.filter(m => !m.streaming || m.content.trim()).map(m => m.streaming ? { ...m, streaming: false } : m));
               }
             } catch {}
           }

@@ -99,3 +99,83 @@ test('cut stream offers resume which completes the response', async ({ page }) =
   await page.getByRole('button', { name: 'Resume' }).click();
   await expect(page.getByText('Partial answer continued')).toBeVisible();
 });
+
+test('a terminal provider error preserves the request and offers retry instead of resume', async ({ page }) => {
+  const message = 'The AI connection ended before the answer was complete. Please retry this message.';
+  mockWorkspace(page, { stream: sse([
+    ['chunk', { text: 'A partial answer.' }],
+    ['error', { error: message }],
+  ]) });
+  await page.goto('/projects/401');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Chat message' });
+  await composer.fill('Which names have pronunciation risks?');
+  await composer.press('Enter');
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
+  await expect(composer).toHaveValue('Which names have pronunciation risks?');
+  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+});
+
+test('a terminal resume error offers retry and preserves a newly typed request', async ({ page }) => {
+  const message = 'This response did not finish. Please retry the message.';
+  mockWorkspace(page, { stream: CUT_STREAM, resume: sse([['error', { error: message }]]) });
+  await page.goto('/projects/401');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Chat message' });
+  await composer.fill('The original request');
+  await composer.press('Enter');
+  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+  await composer.fill('My next request');
+  await page.getByRole('button', { name: 'Resume', exact: true }).click();
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  await expect(composer).toHaveValue('My next request');
+});
+
+test('a provider failure before any text does not create an empty saved-answer card', async ({ page }) => {
+  mockWorkspace(page, { stream: sse([['error', { error: 'No available AI provider is connected.' }]]) });
+  await page.goto('/projects/401');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const composer = page.getByRole('textbox', { name: 'Chat message' });
+  await composer.fill('Draft a direction');
+  await composer.press('Enter');
+  await expect(page.getByText('No available AI provider is connected.', { exact: true })).toBeVisible();
+  await expect(composer).toHaveValue('Draft a direction');
+  await expect(page.getByRole('button', { name: 'Save as output', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+});
+
+test('an incomplete automatic review keeps the draft and shows no invented score', async ({ page }) => {
+  mockWorkspace(page, { stream: sse([
+    ['chunk', { text: 'The completed positioning draft.' }],
+    ['critique', { status: 'timed_out', scores: {}, critique: 'Automatic review timed out.' }],
+    ['done', { full_response: 'The completed positioning draft.' }],
+  ]) });
+  await page.goto('/projects/401');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Chat message' }).fill('Draft positioning');
+  await page.getByRole('textbox', { name: 'Chat message' }).press('Enter');
+  await expect(page.getByText('The completed positioning draft.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Automatic review incomplete. Review this draft before sharing it.', { exact: true })).toBeVisible();
+  await expect(page.getByText('clarity: Strong')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save as output', exact: true })).toBeVisible();
+});
+
+test('a failed automatic revision restores the first draft without claiming improvement', async ({ page }) => {
+  mockWorkspace(page, { stream: sse([
+    ['chunk', { text: 'The first complete draft.' }],
+    ['regenerate', { message: 'Improving the draft' }],
+    ['chunk', { text: 'An interrupted revision' }],
+    ['regenerate_failed', { message: 'Automatic revision did not finish. The original draft is kept.' }],
+    ['done', { full_response: 'The first complete draft.' }],
+  ]) });
+  await page.goto('/projects/401');
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Chat message' }).fill('Draft positioning');
+  await page.getByRole('textbox', { name: 'Chat message' }).press('Enter');
+  await expect(page.getByText('The first complete draft.', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Automatic revision did not finish. The original draft is kept.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Improved after self-critique.', { exact: true })).toHaveCount(0);
+});

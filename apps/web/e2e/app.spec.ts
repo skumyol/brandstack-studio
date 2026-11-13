@@ -87,7 +87,7 @@ test.describe('Project Workspace', () => {
   test('chat panel shows guided suggestion', async ({ page }) => {
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await expect(page.getByRole('button', { name: '1 chat' })).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole('button', { name: /This is your first chat in Project Intake/ })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: /Turn what we know into a working project brief/ })).toBeVisible({ timeout: 5000 });
     await expect(page.getByText('Next up: Context / Site Reading')).toBeVisible({ timeout: 5000 });
   });
 

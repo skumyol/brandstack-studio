@@ -235,6 +235,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
 
   const filledCount = Object.values(fieldValues).filter(v => v && v.trim()).length;
   const totalFields = sections.reduce((acc, s) => acc + s.fields.length, 0);
+  const markdownWords = markdown.trim() ? markdown.trim().split(/\s+/).length : 0;
 
   if (!loaded) return (
     <div className="shrink-0 border-b border-line bg-white/35 px-4 py-2">
@@ -252,7 +253,11 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
         >
           <span className={`text-xs transition-transform ${expanded ? "rotate-90" : ""}`}>▶</span>
           Project brief
-          {totalFields > 0 && (
+          {mode === "markdown" ? (
+            <span className="text-xs text-muted">
+              {markdownWords ? `Written brief · ${markdownWords.toLocaleString()} words` : "Empty"}
+            </span>
+          ) : totalFields > 0 && (
             <span className="text-xs text-muted">
               {filledCount}/{totalFields} filled
             </span>

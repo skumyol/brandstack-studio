@@ -127,6 +127,74 @@ async def upload_source_material(
     return row
 
 
+BOARD_MAX_IMAGES = 8
+BOARD_MAX_IMAGE_BYTES = 4 * 1024 * 1024
+
+BOARD_PROMPT = """You are the design director on a brand project. Read this moodboard of {count} reference image(s) for "{project}" ({project_type}).
+
+Write in plain, specific language. No hype words. Use this exact structure:
+
+# Moodboard read
+
+## Palette
+A Markdown table with columns: Colour | HEX | Where it appears | Role (base / accent / avoid). 5–8 rows, HEX values sampled from the images.
+
+## Materials and textures
+Bullets naming concrete materials and finishes you can see.
+
+## Light and mood
+2–3 sentences on light quality, temperature, and the feeling the set creates.
+
+## Typography cues
+If any lettering is visible, describe its character (serif / sans, weight, spacing). Otherwise say what type character would suit the board.
+
+## What to keep, what to avoid
+Two short bullet lists. Name the images by number (Image 1, Image 2, …).
+
+## Consistency check
+One paragraph: do the images agree? Call out any outlier by number."""
+
+
+@router.post("/projects/{project_id}/source-materials/board-analysis")
+async def analyze_board(project_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Read the project's image references with a multimodal model (Qwen by default)."""
+    import base64
+    from app.models import Project
+    from app.services.model_router import ModelRouter
+    from app.services.tools import vision_model_for
+
+    ensure_editor(project_id, db, user)
+    project = db.query(Project).filter(Project.id == project_id).first()
+    rows = (db.query(SourceMaterial)
+            .filter(SourceMaterial.project_id == project_id, SourceMaterial.source_type == "image")
+            .order_by(SourceMaterial.id.asc()).all())
+    parts, used = [], []
+    for row in rows:
+        if len(used) >= BOARD_MAX_IMAGES:
+            break
+        if not row.file_path or not os.path.exists(row.file_path) or (row.file_size or 0) > BOARD_MAX_IMAGE_BYTES:
+            continue
+        data = Path(row.file_path).read_bytes()
+        used.append(row.title)
+        parts.append({"type": "text", "text": f"Image {len(used)}: {row.title}"})
+        parts.append({"type": "image_url", "image_url": {"url": f"data:{row.mime_type or 'image/png'};base64,{base64.b64encode(data).decode()}"}})
+    if not used:
+        raise HTTPException(status_code=422, detail="Upload at least one image (under 4 MB) to read the board.")
+
+    router_ = ModelRouter(db, user)
+    if "openrouter" not in router_._get_all_keys():
+        raise HTTPException(status_code=422, detail="Reading the board needs an OpenRouter key (it uses a Qwen multimodal model). Add one in Settings → AI.")
+    provider, model = vision_model_for("openrouter", "", router_)
+    prompt = BOARD_PROMPT.format(count=len(used), project=project.name, project_type=project.project_type)
+    messages = [{"role": "user", "content": [{"type": "text", "text": prompt}, *parts]}]
+    try:
+        content = await router_.complete(provider, model, messages, temperature=0.3,
+                                         usage={"project_id": project_id, "agent": "design_director", "workflow_step": "visual_identity_brief"})
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"The vision model could not read the board: {str(e)[:200]}")
+    return {"content": content, "images": used, "model": router_.last_model or model}
+
+
 @router.get("/source-materials/{material_id}/download")
 def download_source_material(material_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Download the original file for a source material."""

@@ -27,6 +27,7 @@ export function AISettings() {
   const [templates, setTemplates] = useState<PromptTemplateOut[]>([]);
   const [templatesLoading, setTemplatesLoading] = useState(true);
   const [templatesError, setTemplatesError] = useState("");
+  const [templatesAttempt, setTemplatesAttempt] = useState(0);
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [showForm, setShowForm] = useState(false);
   const [draft, setDraft] = useState({ name: "", key: "intake", content: "" });
@@ -50,13 +51,22 @@ export function AISettings() {
       .catch(err => { if (!cancelled) setTemplatesError(err instanceof Error ? err.message : "Could not load prompt overrides."); })
       .finally(() => { if (!cancelled) setTemplatesLoading(false); });
     return () => { cancelled = true; };
-  }, []);
+  }, [templatesAttempt]);
 
   useEffect(() => {
     let cancelled = false;
     setUsageLoading(true); setUsageError("");
     Promise.all([getUsageStats(days), listUsageRecords(10)])
-      .then(([s, r]) => { if (cancelled) return; setStats(s); setRecords(r); })
+      .then(([s, r]) => {
+        if (cancelled) return;
+        // Normalise partial payloads so the usage card never crashes the settings page.
+        setStats({
+          total_requests: s?.total_requests ?? 0, total_input_tokens: s?.total_input_tokens ?? 0,
+          total_output_tokens: s?.total_output_tokens ?? 0, total_cost_estimate: s?.total_cost_estimate ?? 0,
+          by_provider: s?.by_provider ?? {}, by_model: s?.by_model ?? {}, by_day: s?.by_day ?? {},
+        });
+        setRecords(Array.isArray(r) ? r : []);
+      })
       .catch(err => { if (!cancelled) setUsageError(err instanceof Error ? err.message : "Could not load usage."); })
       .finally(() => { if (!cancelled) setUsageLoading(false); });
     return () => { cancelled = true; };
@@ -123,7 +133,7 @@ export function AISettings() {
         <h2 id="prompt-overrides-title" className="text-xl font-medium">Prompt overrides</h2>
         <p className="mt-2 text-sm text-muted">Your own versions of the step prompts. The active version shapes how the AI responds at that step.</p>
         {templatesLoading && <p role="status" className="mt-3 text-sm text-muted">Loading prompt overrides…</p>}
-        {templatesError && <p role="alert" className="mt-3 text-sm text-red-700">{templatesError}</p>}
+        {templatesError && <p role="alert" className="mt-3 text-sm text-red-700">{templatesError} <button className="underline" onClick={() => setTemplatesAttempt(value => value + 1)}>Retry loading prompt overrides</button></p>}
         {!templatesLoading && !templatesError && (
           <div className="mt-4 space-y-2">
             {templates.length === 0 && !showForm && <p className="text-sm text-muted">No overrides yet. Studio prompts run as designed until you add one.</p>}

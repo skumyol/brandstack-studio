@@ -1,6 +1,49 @@
 "use client";
 import React from "react";
 
+// HEX colours: 6-digit, or 3-digit containing a letter (so "#123" stays a number).
+const HEX_PATTERN = /#(?:[0-9a-fA-F]{6}|(?=[0-9a-fA-F]{0,2}[a-fA-F])[0-9a-fA-F]{3})(?![0-9a-zA-Z])/g;
+
+/** Plain text with a colour chip in front of every HEX value. */
+function withSwatches(text: string, keyPrefix: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  HEX_PATTERN.lastIndex = 0;
+  while ((m = HEX_PATTERN.exec(text)) !== null) {
+    if (m.index > 0 && /[\w&]/.test(text[m.index - 1])) continue; // e.g. URL fragments, HTML entities
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push(
+      <span key={`${keyPrefix}-${m.index}`} className="inline-flex items-baseline gap-1 whitespace-nowrap">
+        <span aria-hidden="true" className="relative top-[1px] inline-block h-3 w-3 shrink-0 rounded-sm border border-black/15" style={{ backgroundColor: m[0] }} />
+        <span className="font-mono text-[0.92em]">{m[0].toUpperCase()}</span>
+      </span>
+    );
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+const TYPEFACE_LINE = /^(?:[-*]\s+)?(?:\*\*)?(?:primary |secondary |display |body |heading |headline |supporting )?(?:typeface|font|type family)(?:\*\*)?\s*:\s*(?:\*\*)?\s*(\p{L}[\p{L}0-9 .'-]{1,40}?)(?:\*\*)?\s*(?:$|[(,;—–]| - )/iu;
+
+/** Font name from a line like "**Primary typeface:** Freight Text (serif)". */
+export function typefaceFromLine(line: string): string | null {
+  const m = TYPEFACE_LINE.exec(line.trim());
+  return m ? m[1].trim() : null;
+}
+
+function TypeSpecimen({ family }: { family: string }) {
+  const stack = `"${family.replace(/"/g, "")}", Georgia, serif`;
+  return (
+    <div className="my-1.5 rounded-md border border-line bg-white px-3 py-2" aria-label={`Type specimen for ${family}`}>
+      <p className="truncate text-2xl leading-tight" style={{ fontFamily: stack }}>Aa Bb Rr 0123</p>
+      <p className="mt-0.5 truncate text-sm" style={{ fontFamily: stack }}>The quick harbour light on brass and linen.</p>
+      <p className="mt-1 text-[11px] text-muted">Preview of {family}. Shows a fallback serif if the font isn&apos;t installed on this device.</p>
+    </div>
+  );
+}
+
 function renderInline(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   // Match **bold**, *italic*, `code`, [link](url)
@@ -11,7 +54,7 @@ function renderInline(text: string): React.ReactNode[] {
 
   while ((match = regex.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      nodes.push(...withSwatches(text.slice(lastIndex, match.index), `t${key++}`));
     }
     if (match[2]) {
       nodes.push(<strong key={key++} className="font-semibold">{match[2]}</strong>);
@@ -25,7 +68,7 @@ function renderInline(text: string): React.ReactNode[] {
     lastIndex = regex.lastIndex;
   }
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    nodes.push(...withSwatches(text.slice(lastIndex), `t${key++}`));
   }
   return nodes;
 }
@@ -75,11 +118,13 @@ export function MarkdownText({ content, className }: { content: string; classNam
     }
 
     const trimmed = line.trim();
+    const typeface = typefaceFromLine(trimmed);
 
     if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
       if (ordered) flushList();
       ordered = false;
       listItems.push(trimmed.slice(2));
+      if (typeface) { flushList(); elements.push(<TypeSpecimen key={key++} family={typeface} />); }
       continue;
     }
 
@@ -115,6 +160,7 @@ export function MarkdownText({ content, className }: { content: string; classNam
       elements.push(<div key={key++} className="h-2" />);
     } else {
       elements.push(<p key={key++} className="break-words leading-6">{renderInline(line)}</p>);
+      if (typeface) elements.push(<TypeSpecimen key={key++} family={typeface} />);
     }
   }
 

@@ -170,7 +170,8 @@ test('existing projects open at the active workflow step rather than completed i
   await page.goto('/projects/401');
   const step = page.getByRole('button',{name:'02 Positioning Routes Active'});
   await expect(step).toHaveAttribute('aria-current','step');
-  await expect(page.getByRole('textbox',{name:'Brainstorm message'})).toBeVisible();
+  // Workflow-first: a project under way opens on the step chat, not brainstorm.
+  await expect(page.getByRole('textbox',{name:'Chat message'})).toBeVisible();
 });
 
 test('deck preview exposes failures and protects local edits when closing', async ({page}) => {

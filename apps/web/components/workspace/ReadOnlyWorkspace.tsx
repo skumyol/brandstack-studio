@@ -8,7 +8,7 @@ import { MarkdownText } from "./MarkdownText";
 import { ClientFeedbackPanel } from "./ClientFeedbackPanel";
 import { DecisionLogPanel } from "./DecisionLogPanel";
 
-const statusLabels:Record<string,string>={draft:'Draft',reviewed:'In review',approved:'Approved',rejected:'Changes requested',used_in_deck:'In deck',active:'Current',blocked:'Upcoming',completed:'Complete',skipped:'Skipped',not_started:'Ready'};
+const statusLabels:Record<string,string>={draft:'Draft',reviewed:'In review',approved:'Approved',rejected:'Changes requested',used_in_deck:'In deck',active:'Current',in_progress:'In progress',blocked:'Upcoming',completed:'Complete',skipped:'Skipped',not_started:'Ready'};
 const ignoreCount=(_count:number|null)=>{};
 type View='directions'|'brief'|'conversations'|'feedback'|'sources'|'decisions';
 function useReadingData<T>(path:string,enabled:boolean,revision:number){
