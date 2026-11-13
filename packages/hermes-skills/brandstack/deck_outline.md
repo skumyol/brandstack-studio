@@ -22,6 +22,13 @@ Create a client-ready presentation structure.
 4. Suggest visual direction where helpful.
 5. Mark slides that require client decision.
 
+## Quality Bar
+
+- One key message per slide, written as a full sentence, not a topic label.
+- The story should build to the decision you need from the client; mark decision slides.
+- Front-load the recommendation; avoid long context sections before the point.
+- Suggest a visual for every slide that carries an argument.
+
 ## Output Format
 
 ```markdown

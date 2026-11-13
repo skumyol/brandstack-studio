@@ -23,6 +23,13 @@ For each value:
 3. Keep cues specific and implementable.
 4. Limit to 4-6 cues per value unless requested.
 
+## Quality Bar
+
+- Cues must be specific enough to brief a designer: material, finish, colour family, light temperature, sound level, scent note.
+- Avoid adjectives that mean nothing on their own ("clean", "modern", "luxurious").
+- Reference real materials, typefaces, or precedents where helpful.
+- Check that cues work together across values; flag conflicts.
+
 ## Output Format
 
 ```markdown

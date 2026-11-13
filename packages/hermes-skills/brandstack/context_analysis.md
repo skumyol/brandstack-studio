@@ -22,6 +22,14 @@ Translate site, market, culture, and competitive context into strategic implicat
 3. Avoid generic context description.
 4. Turn observations into brand implications.
 
+## Quality Bar
+
+- Every observation must end in a "so what" for the brand; description without implication is filler.
+- Profile the competitive set by what each competitor actually owns in the customer's mind, not by its amenities.
+- Note where the category looks and sounds the same — shared clichés are differentiation opportunities.
+- Mark facts that need verification; never invent market data, visitor numbers, or rankings.
+- Close with the one opportunity the context makes credible for this project and no other.
+
 ## Output Format
 
 ```markdown

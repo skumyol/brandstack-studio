@@ -23,6 +23,13 @@ Draft clear, diplomatic client emails for branding projects.
 3. Make action items clear.
 4. Use professional but natural language.
 
+## Quality Bar
+
+- Lead with the purpose and the action needed; context comes second.
+- One email, one main ask; put deadlines and owners in plain sight.
+- Diplomatic but direct: no hedging chains or over-apology.
+- Keep under 200 words unless the brief requires more.
+
 ## Output Format
 
 ```markdown

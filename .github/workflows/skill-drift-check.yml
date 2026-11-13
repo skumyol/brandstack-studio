@@ -3,16 +3,24 @@ name: Skill Drift Check
 on:
   pull_request:
     paths:
-      - 'brandstack_back/commands/**'
-      - 'brandstack-studio-repo/apps/api/app/services/prompts.py'
-      - 'brandstack-studio-repo/packages/hermes-skills/**'
-      - 'brandstack-studio-repo/scripts/generate_workflow_knowledge.py'
+      - 'packages/workflow-commands/**'
+      - 'apps/api/app/services/prompts.py'
+      - 'packages/hermes-skills/**'
+      - 'packages/prompts/steps/**'
+      - 'scripts/generate_workflow_knowledge.py'
+      - '.github/workflows/skill-drift-check.yml'
   push:
     branches: [main]
     paths:
-      - 'brandstack_back/commands/**'
-      - 'brandstack-studio-repo/apps/api/app/services/prompts.py'
-      - 'brandstack-studio-repo/packages/hermes-skills/**'
+      - 'packages/workflow-commands/**'
+      - 'apps/api/app/services/prompts.py'
+      - 'packages/hermes-skills/**'
+      - 'packages/prompts/steps/**'
+      - 'scripts/generate_workflow_knowledge.py'
+      - '.github/workflows/skill-drift-check.yml'
+
+permissions:
+  contents: read
 
 jobs:
   drift-check:
@@ -25,5 +33,4 @@ jobs:
           python-version: '3.12'
 
       - name: Run skill drift check
-        working-directory: brandstack-studio-repo
         run: python scripts/generate_workflow_knowledge.py --check

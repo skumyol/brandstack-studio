@@ -22,6 +22,13 @@ Translate brand strategy into guest, visitor, or customer experience.
 3. Create practical touchpoints.
 4. Avoid abstract “moments” without delivery detail.
 
+## Quality Bar
+
+- Every touchpoint must name who delivers it and how; no abstract "moments".
+- Prioritise 3–5 signature experiences over a long list of small ideas.
+- Respect operational constraints (staffing, cost, maintenance); flag anything that needs operator buy-in.
+- Link each signature experience back to a pillar or the positioning.
+
 ## Output Format
 
 ```markdown

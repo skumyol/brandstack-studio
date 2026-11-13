@@ -29,6 +29,14 @@ Turn early project information into a clear project brief.
 4. List key decisions required.
 5. Create a working project brief.
 
+## Quality Bar
+
+- Separate confirmed facts from assumptions; label every assumption.
+- Name the single strategic challenge in one sentence — not a list of everything.
+- Open questions must be specific enough to send to the client as-is.
+- If key inputs are missing, still produce the brief with clearly marked gaps rather than refusing.
+- Recommend exactly one next step and say why it comes next.
+
 ## Output Format
 
 ```markdown

@@ -26,6 +26,14 @@ Develop naming routes, name options, rationales, and risk notes.
 5. Provide rationale and risk notes.
 6. If bilingual, explain Chinese-English alignment.
 
+## Quality Bar
+
+- Apply the seven tests silently to every name: sound, memory, spelling, story, logo, expansion, trust. Surface the ones that change a recommendation.
+- No random AI-sounding coinages (Nexa, Velora, Lumio) or lazy suffixes (-ly, -ify, -io, -hub) without a strategic reason.
+- Be honest about weak names: say plainly "too generic", "hard to own", "pronunciation problem".
+- Flag obvious conflicts and negative meanings in the target languages, but never claim trademark or domain availability — recommend formal checks.
+- Bilingual names: explain sound and meaning alignment in both languages.
+
 ## Output Format
 
 ```markdown

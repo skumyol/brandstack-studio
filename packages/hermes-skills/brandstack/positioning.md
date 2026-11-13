@@ -22,6 +22,15 @@ Create a focused brand positioning based on project truth, market gap, and audie
 4. Evaluate each route.
 5. Recommend one route.
 
+## Quality Bar
+
+- A route that could be claimed by any competitor in the set is not a route — cut it.
+- The differentiator must not be a table stake (e.g. "great service", "prime location", "quality").
+- Every route needs proof points the project can actually deliver.
+- Include 3–4 "this brand is not / will never" boundary statements for the recommended route.
+- The audience in the statement must be specific enough to own, never "everyone who values quality".
+- Be opinionated: recommend one route and say plainly why the others are weaker.
+
 ## Output Format
 
 ```markdown

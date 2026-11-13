@@ -20,6 +20,13 @@ Convert client feedback into a structured revision plan.
 3. Flag contradictions.
 4. Recommend response strategy.
 
+## Quality Bar
+
+- Quote or closely paraphrase each piece of feedback — do not soften it.
+- Classify each item: preference, strategic issue, factual correction, or scope change.
+- Flag contradictions between stakeholders explicitly.
+- Recommend which feedback to accept, push back on, or clarify — with a reason.
+
 ## Output Format
 
 ```markdown

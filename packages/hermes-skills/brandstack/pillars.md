@@ -20,6 +20,13 @@ Build brand pillars that translate positioning into actionable principles.
 2. Avoid abstract values that cannot guide action.
 3. Each pillar should include meaning, proof, and implication.
 
+## Quality Bar
+
+- 3–5 pillars, each a decision rule that tells a designer, operator, or writer what to do and not do.
+- Each pillar needs a proof / product truth; a pillar without proof is an aspiration.
+- Pillars must not overlap — if two could merge, merge them.
+- Avoid single-word abstract values ("authenticity", "excellence") unless sharpened by a qualifier.
+
 ## Output Format
 
 ```markdown

@@ -22,10 +22,28 @@ Review brand strategy, copy, naming, experience, or deck logic with a critical e
 5. Check cultural and operational credibility.
 6. Recommend revision direction.
 
+## Quality Bar
+
+- Start with what works — specifically — so the critique is credible.
+- Rate severity for each issue (high / medium / low) and say what breaks if it is not fixed.
+- Flag positioning that could apply to any competitor, unsupported claims, table-stake differentiators, and generic luxury language.
+- Quote the exact offending phrase when criticising language.
+- End with a concrete revision direction, not just problems.
+
 ## Output Format
 
 ```markdown
 # Critique Report
+
+## Scores
+- Strategic logic: <Strong|Medium|Weak>
+- Project specificity: <Strong|Medium|Weak>
+- Audience relevance: <Strong|Medium|Weak>
+- Product truth: <Strong|Medium|Weak>
+- Cultural grounding: <Strong|Medium|Weak>
+- Operational feasibility: <Strong|Medium|Weak>
+- Language quality: <Strong|Medium|Weak>
+- Client-facing risk: <Strong|Medium|Weak>
 
 ## 1. Overall Assessment
 
