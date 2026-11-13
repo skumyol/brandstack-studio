@@ -5,6 +5,7 @@ import { Sparkles } from "lucide-react";
 import { ClientFeedbackPanel } from "./ClientFeedbackPanel";
 import { DecisionLogPanel } from "./DecisionLogPanel";
 import { ExportHistoryList } from "./ExportHistoryList";
+import { OutputComments } from "./OutputComments";
 
 const statusClasses: Record<string, string> = {
   approved: "bg-ink text-paper",
@@ -40,6 +41,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
   const [editContent, setEditContent] = useState("");
   const [versions, setVersions] = useState<OutputVersion[]>([]);
   const [showVersions, setShowVersions] = useState<number | null>(null);
+  const [showComments, setShowComments] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [editNotice, setEditNotice] = useState("");
   const [pending, setPending] = useState<Record<string, boolean>>({});
@@ -373,6 +375,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                   <button className="text-muted hover:text-ink" onClick={() => startEdit(output)}>Edit</button>
                   <button className="text-muted hover:text-ink" aria-expanded={showVersions === output.id} disabled={pending[`versions:${output.id}`]} onClick={() => { if (showVersions === output.id) { setShowVersions(null); } else { void loadVersions(output.id); } }}>History</button>
                   <button className="text-muted hover:text-ink" aria-expanded={showApprovals === output.id} disabled={pending[`approvals:${output.id}`]} onClick={() => { if (showApprovals === output.id) { setShowApprovals(null); } else { void loadApprovals(output.id); } }}>Approvals</button>
+                  <button className="text-muted hover:text-ink" aria-expanded={showComments === output.id} onClick={() => setShowComments(showComments === output.id ? null : output.id)}>Comments</button>
                   {output.status === "draft" && <button className="text-blue-600 hover:underline" disabled={pending[`submit:${output.id}`]} onClick={() => void submitForReview(output.id)}>Submit</button>}
                   {output.status === "reviewed" && <button className="text-green-600 hover:underline" disabled={pending[`approve:${output.id}`]} onClick={() => void approveOutput(output.id)}>Approve</button>}
                   {output.status === "reviewed" && <button className="text-red-600 hover:underline" disabled={pending[`reject:${output.id}`]} onClick={() => void rejectOutput(output.id)}>Reject</button>}
@@ -388,6 +391,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                     ))}
                   </div>
                 )}
+                {showComments === output.id && <OutputComments projectId={projectId} outputId={output.id} />}
                 {showApprovals === output.id && (
                   <div className="mt-2 space-y-1 border-t border-line pt-1.5">
                     {approvals.length === 0 && <p className="p-2 text-xs text-muted">No reviews yet. Submit this output when it is ready for review.</p>}

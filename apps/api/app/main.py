@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import inspect as sa_inspect, text
 from app.core.config import get_settings
 from app.db.session import Base, engine, SessionLocal
-from app.routers import auth, chat, chat_stream, exports, models, outputs, project_data, projects, provider_keys, audit, usage, organizations, client_access, style_profiles, templates, hermes, intent, prompt_templates, presentation
+from app.routers import auth, chat, chat_stream, exports, models, outputs, project_data, projects, provider_keys, audit, usage, organizations, client_access, style_profiles, templates, hermes, intent, prompt_templates, presentation, planning
 
 logging.basicConfig(
     level=logging.INFO,
@@ -83,6 +83,17 @@ with engine.connect() as conn:
         for column, definition in [("signature_text", "VARCHAR(255) DEFAULT ''"), ("signer_name", "VARCHAR(255) DEFAULT ''"), ("signer_email", "VARCHAR(255) DEFAULT ''"), ("signer_ip", "VARCHAR(64) DEFAULT ''"), ("client_access_id", "INTEGER"), ("stage", "VARCHAR(32) DEFAULT 'draft'")]:
             if column not in approval_columns:
                 conn.execute(text(f"ALTER TABLE approval_records ADD COLUMN {column} {definition}"))
+        conn.commit()
+
+        # Migration: workflow step planning (owner + due date)
+        step_columns = [c["name"] for c in inspector.get_columns("workflow_steps")]
+        if "assignee_id" not in step_columns:
+            conn.execute(text("ALTER TABLE workflow_steps ADD COLUMN assignee_id INTEGER REFERENCES users(id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_workflow_steps_assignee_id ON workflow_steps (assignee_id)"))
+            log.info("Migration: added assignee_id column to workflow_steps")
+        if "due_date" not in step_columns:
+            conn.execute(text("ALTER TABLE workflow_steps ADD COLUMN due_date VARCHAR(10) DEFAULT ''"))
+            log.info("Migration: added due_date column to workflow_steps")
         conn.commit()
 
         # Migration: keep automatic summaries private until recorded studio review.
@@ -162,6 +173,7 @@ app.include_router(hermes.router)
 app.include_router(intent.router)
 app.include_router(prompt_templates.router)
 app.include_router(presentation.router)
+app.include_router(planning.router)
 
 # Middleware (order matters: rate limit first, then audit)
 from app.middleware import RateLimitMiddleware, AuditMiddleware

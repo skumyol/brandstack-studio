@@ -31,16 +31,32 @@ export async function responseError(res: Response): Promise<ApiError> {
   } catch {
     // Proxies can return HTML or empty bodies. Keep a readable status message.
   }
-  if (res.status === 429 && retryAfter && retryAfter > 0) {
-    message += ` Please try again in ${Math.ceil(retryAfter)} seconds.`;
+  if (res.status === 429) {
+    if (message === "Rate limit exceeded") message = "Too many requests at once.";
+    if (retryAfter && retryAfter > 0) {
+      const seconds = Math.ceil(retryAfter);
+      message += ` Please try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
+    }
   }
   return new ApiError(message, res.status, retryAfter);
 }
 
+const MAX_AUTO_RETRY_SECONDS = 5;
+
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   if (!headers.has("Content-Type") && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: "include" });
+  let res = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: "include" });
+  // Reads are idempotent: when rate-limited briefly, wait and retry once
+  // instead of surfacing an error for a page load or step switch.
+  const method = (options.method || "GET").toUpperCase();
+  if (res.status === 429 && method === "GET") {
+    const wait = Number(res.headers.get("Retry-After")) || 0;
+    if (wait > 0 && wait <= MAX_AUTO_RETRY_SECONDS) {
+      await new Promise(resolve => setTimeout(resolve, wait * 1000));
+      res = await fetch(`${API_BASE}${path}`, { ...options, headers, credentials: "include" });
+    }
+  }
   if (!res.ok) throw await responseError(res);
   if (res.status === 204) return undefined as T;
   const ct = res.headers.get("content-type") || "";
@@ -49,8 +65,24 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 }
 
 export type Project = { can_edit?: boolean; id: number; name: string; project_type: string; market: string; client_name: string; operator_name: string; stage: string; status: string; org_id?: number | null; style_profile_id?: number | null };
-export type WorkflowStatus = "blocked" | "not_started" | "active" | "completed" | "skipped";
-export type WorkflowStep = { id: number; step_key: string; label: string; status: WorkflowStatus; order_index: number };
+export type WorkflowStatus = "blocked" | "not_started" | "active" | "in_progress" | "completed" | "skipped";
+export type WorkflowStep = { id: number; step_key: string; label: string; status: WorkflowStatus; order_index: number; assignee_id?: number | null; assignee_name?: string; due_date?: string };
+export type ProjectMember = { id: number; name: string; email: string };
+export type WorkItem = { project_id: number; project_name: string; step_key: string; label: string; status: WorkflowStatus; assignee_id: number | null; assignee_name: string; mine: boolean; due_date: string; overdue: boolean; due_soon: boolean };
+export type WorkFeed = { today: string; steps: WorkItem[]; feedback: { project_id: number; project_name: string; open: number; latest_at: string | null }[] };
+export type OutputComment = { id: number; output_document_id: number; user_id: number; author: string; body: string; created_at: string };
+
+/** "2026-11-14" → "Fri 14 Nov"; relative label for near dates. */
+export function formatDue(due: string, today = new Date().toISOString().slice(0, 10)): string {
+  if (!due) return "";
+  const d = new Date(`${due}T00:00:00`);
+  const t = new Date(`${today}T00:00:00`);
+  const days = Math.round((d.getTime() - t.getTime()) / 86400000);
+  if (days === 0) return "Due today";
+  if (days === 1) return "Due tomorrow";
+  if (days < 0) return `${-days} day${days === -1 ? "" : "s"} overdue`;
+  return `Due ${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}`;
+}
 export type OutputDocument = { id: number; project_id: number; title: string; output_type: string; content_markdown: string; status: string; version: number; agent_id: string; model_id: string };
 export type OutputVersion = { id: number; output_document_id: number; version: number; content_markdown: string; created_at: string };
 export type ModelInfo = { provider: string; model: string; label: string; good_for: string[]; supports_image_gen?: boolean };

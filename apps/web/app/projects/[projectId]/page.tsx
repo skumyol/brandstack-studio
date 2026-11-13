@@ -49,9 +49,14 @@ export default function ProjectWorkspace() {
       const [p, s, o] = await Promise.all([api<Project>(`/projects/${projectId}`), api<WorkflowStep[]>(`/projects/${projectId}/workflow`), api<OutputDocument[]>(`/projects/${projectId}/outputs`)]);
       if (request !== loadRequest.current || currentProject.current !== projectId) return;
       setProject(p); setSteps(s); setOutputs(o);
+      // Workflow-first: once a project is under way, open on the step chat.
+      if (preferredStep === "__active__" && s.some(step => step.status === "completed")) {
+        setTab("chat"); setVisitedTabs(previous => previous.includes("chat") ? previous : [...previous, "chat"]);
+      }
       setActiveStep(previous => {
         const current = s.find(step => step.step_key === (preferredStep || previous));
-        return current && current.status !== "blocked" ? current.step_key
+        // Keep an explicitly chosen step (upcoming steps are viewable); "__active__" goes to the main focus.
+        return current ? current.step_key
           : (s.find(step => step.status === "active") || s.find(step => step.status !== "blocked") || s[0])?.step_key || "intake";
       });
     } catch (err) {
@@ -64,12 +69,20 @@ export default function ProjectWorkspace() {
   }, [projectId, router]);
   useEffect(() => {
     setProject(null); setSteps([]); setOutputs([]); setActiveStep("intake"); setActionError(""); setCompleting(false);
-    setTab("brainstorm"); setVisitedTabs(["brainstorm"]);
-    void load("__active__");
+    // Deep link from "My work": /projects/12?step=naming opens that step's chat.
+    const linkedStep = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("step") : null;
+    if (linkedStep) { setTab("chat"); setVisitedTabs(["brainstorm", "chat"]); }
+    else { setTab("brainstorm"); setVisitedTabs(["brainstorm"]); }
+    void load(linkedStep || "__active__");
     return () => { loadRequest.current++; };
   }, [load]);
+  function outputTitle(content: string) {
+    const heading = content.match(/^#{1,2}\s+(.+?)\s*#*\s*$/m)?.[1]?.replace(/[*_`]/g, "").trim();
+    if (heading && heading.length <= 120) return heading;
+    return steps.find(step => step.step_key === activeStep)?.label || activeStep.replace(/_/g, " ");
+  }
   async function saveOutput(content: string) {
-    await api(`/projects/${projectId}/outputs`, { method: "POST", body: JSON.stringify({ title: activeStep.replace(/_/g, " "), output_type: activeStep, content_markdown: content, content_json: {} }) });
+    await api(`/projects/${projectId}/outputs`, { method: "POST", body: JSON.stringify({ title: outputTitle(content), output_type: activeStep, content_markdown: content, content_json: {} }) });
     if (currentProject.current === projectId) await load();
   }
   async function saveBrainstormContext(content: string) {
@@ -83,8 +96,10 @@ export default function ProjectWorkspace() {
       const nextSteps = await api<WorkflowStep[]>(`/projects/${projectId}/workflow/${stepKey}`, { method: "PATCH", body: JSON.stringify({ status }) });
       if (currentProject.current !== projectId) return;
       setSteps(nextSteps);
-      setActiveStep((nextSteps.find(step => step.status === "active") || nextSteps.find(step => step.status !== "blocked") || nextSteps[0])?.step_key || "intake");
-      const nextStep = (nextSteps.find(step => step.status === "active") || nextSteps.find(step => step.status !== "blocked") || nextSteps[0])?.step_key || "intake";
+      // Starting or reopening a step keeps you on it; finishing one moves you to the main focus.
+      const nextStep = status === "active" ? stepKey
+        : (nextSteps.find(step => step.status === "active") || nextSteps.find(step => step.status !== "blocked") || nextSteps[0])?.step_key || "intake";
+      setActiveStep(nextStep);
       await load(nextStep);
     } catch (err) {
       if (currentProject.current === projectId) setActionError(err instanceof Error ? err.message : "Could not update this workflow step.");
@@ -127,7 +142,7 @@ export default function ProjectWorkspace() {
         {(["workflow", "workspace", "outputs"] as const).map(panel => <button key={panel} aria-pressed={mobilePanel === panel} className={`flex-1 min-h-11 rounded-md px-2 py-1.5 text-sm font-medium capitalize ${mobilePanel === panel ? "bg-ink text-paper" : "text-muted"}`} onClick={() => setMobilePanel(panel)}>{panel}</button>)}
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[270px_minmax(0,1fr)_340px]">
-        <div className={`${mobilePanel === "workflow" ? "block" : "hidden"} min-h-0 overflow-hidden xl:block`}><WorkflowSidebar steps={steps} activeStep={activeStep} setActiveStep={key => { setActiveStep(key); setMobilePanel("workspace"); }} busy={completing} onStatusChange={updateStepStatus} projectId={projectId} onStepsChanged={() => load()} /></div>
+        <div className={`${mobilePanel === "workflow" ? "block" : "hidden"} min-h-0 overflow-hidden xl:block`}><WorkflowSidebar steps={steps} activeStep={activeStep} setActiveStep={setActiveStep} onOpenWorkspace={() => setMobilePanel("workspace")} busy={completing} onStatusChange={updateStepStatus} projectId={projectId} onStepsChanged={() => load()} /></div>
         <section className={`${mobilePanel === "workspace" ? "flex" : "hidden"} min-w-0 flex-col overflow-hidden xl:flex`}>
           <BriefEditor key={projectId} projectId={projectId} onSaved={() => load()} />
           {completing && (
@@ -164,7 +179,7 @@ export default function ProjectWorkspace() {
         </section>
         <div className={`${mobilePanel === "outputs" ? "flex" : "hidden"} min-h-0 flex-col overflow-hidden xl:flex`}>
           <OutputLibrary projectId={projectId} outputs={outputs} reload={load} />
-          <SourceMaterials projectId={projectId} />
+          <SourceMaterials projectId={projectId} onOutputSaved={() => load()} />
         </div>
       </div>
     </main>

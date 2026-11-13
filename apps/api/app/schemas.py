@@ -117,8 +117,36 @@ class WorkflowStepOut(BaseModel):
     label: str
     status: str
     order_index: int
+    assignee_id: int | None = None
+    assignee_name: str = ""
+    due_date: str = ""
     class Config:
         from_attributes = True
+
+
+class WorkflowStepPlan(BaseModel):
+    """Partial update: only fields that are sent are changed; null clears."""
+    assignee_id: int | None = None
+    due_date: str | None = None
+
+
+class ProjectMemberOut(BaseModel):
+    id: int
+    name: str
+    email: str
+
+
+class OutputCommentCreate(BaseModel):
+    body: str = Field(min_length=1, max_length=4000)
+
+
+class OutputCommentOut(BaseModel):
+    id: int
+    output_document_id: int
+    user_id: int
+    author: str
+    body: str
+    created_at: datetime
 
 class WorkflowStepUpdate(BaseModel):
     status: str
@@ -145,8 +173,8 @@ class MultimodalAttachment(BaseModel):
 
 class MultimodalChatRequest(BaseModel):
     message: str = ""
-    provider: str = "nvidia"
-    model: str = "mistralai/mistral-large-3-675b-instruct-2512"
+    provider: str = "auto"
+    model: str = "auto"
     agent: str = "brand_strategist"
     workflow_step: str = "intake"
     thread_id: int = 0

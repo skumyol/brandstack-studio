@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { api, ApiError, Project, Organization, DashboardStats, StyleProfile, ProjectTemplate, listStyleProfiles, listOrgTemplates, listGlobalTemplates, createProjectFromTemplate } from "@/lib/api";
 import { ArrowRight, Search, Plus, FolderOpen, X } from "lucide-react";
 import { TopNav } from "@/components/TopNav";
+import { MyWork } from "@/components/MyWork";
 
 const projectTypes = [
   { value: "hotel", label: "Hotel Branding", fields: ["market", "client_name", "operator_name"] },
@@ -132,6 +133,8 @@ export default function ProjectsPage() {
         {!loading && !error && <dl className="mb-10 grid grid-cols-2 gap-y-6 border-y border-line py-6 sm:grid-cols-4">
           {[{ label: "Projects in the studio", value: projects.length }, { label: "Saved outputs", value: stats?.total_outputs }, { label: "Conversations", value: stats?.total_messages }, { label: "Critiques", value: stats?.total_critiques }].map(item => <div key={item.label} className="border-l border-line pl-5 first:border-l-0 first:pl-0 sm:pl-8"><dt className="text-xs text-muted">{item.label}</dt><dd className="mt-2 text-3xl font-medium tabular-nums">{item.value ?? "—"}</dd></div>)}
         </dl>}
+
+        {!loading && !error && projects.length > 0 && <MyWork />}
 
         {showForm && (
           <form id="new-project-form" className="studio-card mb-8 p-6 sm:p-8" onSubmit={createProject}>

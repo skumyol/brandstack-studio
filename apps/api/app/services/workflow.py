@@ -7,7 +7,11 @@ from app.models import ChatMessage, OutputDocument, Project, WorkflowStep
 from app.services.prompts import get_workflow_steps, STEP_INSTRUCTIONS, build_step_summary_prompt
 
 TERMINAL_STATUSES = {"completed", "skipped"}
-VALID_STATUSES = {"blocked", "not_started", "active", "completed", "skipped"}
+VALID_STATUSES = {"blocked", "not_started", "active", "in_progress", "completed", "skipped"}
+# "active": the first open step, the project's main focus.
+# "in_progress": a later step the studio started early to work in parallel
+#   (e.g. naming alongside the brand story). It keeps its status until it is
+#   completed or skipped; later untouched steps stay "blocked" (upcoming).
 
 
 def ordered_steps(project: Project) -> list[WorkflowStep]:
@@ -53,6 +57,9 @@ def _normalize_statuses(steps: list[WorkflowStep]) -> list[WorkflowStep]:
         if not active_assigned:
             step.status = "active"
             active_assigned = True
+        elif step.status in ("in_progress", "active"):
+            # Once started, a step never relocks (e.g. after reopening an earlier one).
+            step.status = "in_progress"
         else:
             step.status = "blocked"
 
@@ -78,8 +85,14 @@ def mark_step_status(project: Project, step_key: str, status: str) -> WorkflowSt
     if not target:
         raise HTTPException(status_code=404, detail="Workflow step not found")
 
-    if target.status == "blocked" and status not in TERMINAL_STATUSES:
-        raise HTTPException(status_code=409, detail="Complete or skip the current step before starting this one")
+    if status in ("active", "in_progress") and target.status == "blocked":
+        # Starting a later step early: work on it in parallel with the current one.
+        status = "in_progress"
+    elif status == "active" and target.status in TERMINAL_STATUSES:
+        # Reopening a finished step: if it isn't the first open step, keep it in parallel.
+        first_open = next((s for s in steps if s.status not in TERMINAL_STATUSES), None)
+        if first_open is not None and first_open.order_index < target.order_index:
+            status = "in_progress"
 
     target.status = status
     target.updated_at = datetime.now(timezone.utc)

@@ -107,7 +107,15 @@ class WorkflowStep(Base):
     status: Mapped[str] = mapped_column(String(64), default="not_started")
     order_index: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # Planning: who owns the step and when it is due (ISO date "YYYY-MM-DD", "" = none)
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    due_date: Mapped[str] = mapped_column(String(10), default="")
     project = relationship("Project", back_populates="workflow_steps")
+    assignee = relationship("User", foreign_keys=[assignee_id])
+
+    @property
+    def assignee_name(self) -> str:
+        return (self.assignee.name or self.assignee.email) if self.assignee else ""
 
 class ChatThread(Base):
     __tablename__ = "chat_threads"
@@ -152,6 +160,7 @@ class OutputDocument(Base):
     project = relationship("Project", back_populates="outputs")
     critiques = relationship("Critique", back_populates="output", cascade="all, delete-orphan")
     versions = relationship("OutputVersion", back_populates="output_document", cascade="all, delete-orphan")
+    comments = relationship("OutputComment", cascade="all, delete-orphan")
 
 class PresentationSlide(Base):
     __tablename__ = "presentation_slides"
@@ -296,6 +305,18 @@ class ClientAccess(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     project = relationship("Project", back_populates="client_access_links")
+
+
+class OutputComment(Base):
+    """Internal studio comment on an output (never shown to clients)."""
+    __tablename__ = "output_comments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    output_document_id: Mapped[int] = mapped_column(ForeignKey("output_documents.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    user = relationship("User")
 
 
 class StyleProfile(Base):
