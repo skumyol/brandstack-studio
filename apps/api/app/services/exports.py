@@ -5,13 +5,29 @@ from docx import Document
 from docx.shared import Inches as DocxInches, Pt as DocxPt, RGBColor as DocxColor
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.enum.section import WD_ORIENT
 from pptx import Presentation
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
+from pptx.oxml.xmlchemy import OxmlElement as PptxElement
 from sqlalchemy.orm import Session
 from app.models import OutputDocument, Project
 from app.services.deck import build_deck_json
 from app.services.export_text import blocks, display_width, plain_inline
+
+CJK_FONT = 'Arial Unicode MS'
+
+
+def _docx_cjk(style):
+    fonts = style.element.get_or_add_rPr().get_or_add_rFonts()
+    fonts.set(qn('w:eastAsia'), CJK_FONT)
+    fonts.attrib.pop(qn('w:eastAsiaTheme'), None)
+
+
+def _pptx_cjk(font):
+    east_asian = PptxElement('a:ea')
+    east_asian.set('typeface', CJK_FONT)
+    font._rPr.append(east_asian)
 
 
 def _docx_inline(paragraph, text):
@@ -38,6 +54,14 @@ def export_docx(project: Project, outputs: list[OutputDocument]) -> bytes:
     section = doc.sections[0]
     section.page_width = DocxInches(8.5); section.page_height = DocxInches(11)
     section.top_margin = section.bottom_margin = section.left_margin = section.right_margin = DocxInches(1)
+    if any(block.kind == 'table' and max(map(len, block.rows)) >= 5 for output in outputs for block in blocks(output.content_markdown)):
+        section.orientation = WD_ORIENT.LANDSCAPE
+        section.page_width = DocxInches(11); section.page_height = DocxInches(8.5)
+    usable_width = (section.page_width - section.left_margin - section.right_margin) / 914400
+    # Office's Latin font properties do not set the East Asian font. Without
+    # this mapping a renderer can retain Unicode text yet paint blank glyphs.
+    for name in ['Normal', 'Title', 'Subtitle', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4', 'List Bullet', 'List Number', 'Quote', 'Caption', 'Table Grid']:
+        _docx_cjk(doc.styles[name])
     normal = doc.styles['Normal']
     normal.font.name = 'Arial'; normal.font.size = DocxPt(11)
     normal.font.color.rgb = DocxColor.from_string('202D28')
@@ -79,12 +103,12 @@ def export_docx(project: Project, outputs: list[OutputDocument]) -> bytes:
                 table = doc.add_table(rows=0, cols=columns)
                 table.style = 'Table Grid'; table.autofit = False
                 tbl_pr = table._tbl.tblPr
-                table_width = tbl_pr.find(qn('w:tblW')); table_width.set(qn('w:w'),'9360'); table_width.set(qn('w:type'),'dxa')
-                for column in table.columns: column.width = DocxInches(6.5/columns)
+                table_width = tbl_pr.find(qn('w:tblW')); table_width.set(qn('w:w'),str(round(usable_width*1440))); table_width.set(qn('w:type'),'dxa')
+                for column in table.columns: column.width = DocxInches(usable_width/columns)
                 for row_index, row in enumerate(block.rows):
                     cells = table.add_row().cells
                     for index, cell in enumerate(cells):
-                        cell.width = DocxInches(6.5/columns)
+                        cell.width = DocxInches(usable_width/columns)
                         props = cell._tc.get_or_add_tcPr()
                         margins = OxmlElement('w:tcMar')
                         for side in ['top','left','bottom','right']:
@@ -126,6 +150,7 @@ def export_pptx(project: Project, outputs: list[OutputDocument], template: str='
         frame=shape.text_frame;frame.word_wrap=True
         frame.margin_left=frame.margin_right=frame.margin_top=frame.margin_bottom=0
         paragraph=frame.paragraphs[0];paragraph.text=text;paragraph.font.size=Pt(size);paragraph.font.name=family;paragraph.font.bold=bold;paragraph.font.color.rgb=color
+        _pptx_cjk(paragraph.font)
         return shape
     for index,item in enumerate(deck['slides']):
         slide=prs.slides.add_slide(prs.slide_layouts[6]);slide.background.fill.solid();slide.background.fill.fore_color.rgb=paper
@@ -153,6 +178,7 @@ def export_pptx(project: Project, outputs: list[OutputDocument], template: str='
         for paragraph_index,(text,kind) in enumerate(paragraphs):
             p=frame.paragraphs[0] if paragraph_index==0 else frame.add_paragraph()
             p.text=text;p.font.name='Arial';p.font.size=Pt(19 if kind=='heading' else 18);p.font.bold=kind=='heading';p.font.color.rgb=ink
+            _pptx_cjk(p.font)
             p.space_after=Pt(6);p.line_spacing=1.1
         # Keep the complete source available for editing and accessibility.
         slide.notes_slide.notes_text_frame.text=item.get('body',item.get('subtitle',''))

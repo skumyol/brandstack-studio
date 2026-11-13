@@ -2,16 +2,23 @@
 
 BrandStack supports multiple export formats for different use cases.
 
-## InDesign `.idjs` (ExtendScript)
+## InDesign `.idjs` (UXP JavaScript)
 
-Generates an ExtendScript (`.idjs`) file that creates a deck skeleton in InDesign:
+Generates a UXP JavaScript (`.idjs`) file that creates a deck skeleton in a UXP-capable version of InDesign:
 - Cover slide with large title + subtitle
 - Content slides with title + body text frames
 - Closing slide
-- 16:9 page dimensions (1920x1080px at 72dpi)
+- 16:9 page dimensions (1440 × 810 points)
 - Visual style applied (font, accent color from org style profile)
 
 Implemented in `app/services/indesign.py`. Should be treated as a design-ready draft, not final design.
+
+The script uses `require("indesign")`; it is not an ExtendScript `.jsx` file.
+The export tests execute generated JavaScript against a small DOM harness to
+verify bilingual text, escaping, frame creation, page size, font choice and colour.
+IDML tests verify XML, unique object IDs, package references and CJK text retention.
+These checks do not prove native font substitution, text shaping or overset behavior.
+Open both formats in licensed InDesign before delivering layouts to a client.
 
 ## IDML (InDesign Markup Language)
 
@@ -19,7 +26,7 @@ Generates a `.idml` file — a ZIP archive of XML files that Adobe InDesign can 
 - No external dependencies (pure Python stdlib: `zipfile` + `xml.sax.saxutils`)
 - Each slide becomes a Spread with positioned TextFrames
 - Text content goes into Stories (one per text frame)
-- Page dimensions in points (1440x810pt = 1920x1080px at 72dpi)
+- Page dimensions in points (1440 × 810pt)
 
 Implemented in `app/services/idml_export.py` (Phase 13).
 
@@ -67,10 +74,14 @@ All exports are tracked via `ExportJob` records (project_id, export_type, status
 ## InDesign UXP Plugin
 
 A dedicated UXP plugin for Adobe InDesign (Phase 15) is in `packages/indesign-plugin/`:
-- BrandStack panel inside InDesign
-- 7 actions: connect, pull project, pull deck, create text frames, apply styles, push changes, disconnect
-- Connects to BrandStack API via token-based auth
-- Pulls project data and deck JSON, creates InDesign text frames
-- Pushes layout changes back to BrandStack
+- Implemented panel; native loading/layout still require a customer/test pilot
+- Runs on the customer's InDesign installation (v18.5+)
+- Signs in to a reachable BrandStack API using a bearer token, with optional UXP secure storage
+- Inserts content, generates pages, applies styles and reports layout issues
+- Imports checked outputs onto new pages and protects locally edited linked text during updates
+- Copy-back previews linked project text and creates a separate, retry-safe review draft
+
+IDML file handoff does not require this plugin, an API connection from InDesign,
+or InDesign installed on the development machine.
 
 See `packages/indesign-plugin/README.md` for plugin installation and usage.

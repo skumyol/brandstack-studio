@@ -1,72 +1,36 @@
 <!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <link rel="stylesheet" href="styles.css">
-    <script src="index.js"></script>
-</head>
+<html lang="en"><head><meta charset="utf-8"><title>BrandStack Studio</title><link rel="stylesheet" href="styles.css"><script src="index.js"></script></head>
 <body>
-    <!-- Login Section -->
-    <div id="loginSection" class="section">
-        <h2 class="panel-title">BrandStack Studio</h2>
-        <div class="field">
-            <label for="serverUrl">Server</label>
-            <input id="serverUrl" type="text" value="http://localhost:8765" placeholder="http://localhost:8765">
-        </div>
-        <div class="field">
-            <label for="email">Email</label>
-            <input id="email" type="email" placeholder="you@example.com">
-        </div>
-        <div class="field">
-            <label for="password">Password</label>
-            <input id="password" type="password" placeholder="Password">
-        </div>
-        <button id="btnLogin" class="btn btn-primary">Login</button>
-        <div id="loginStatus" class="status"></div>
-    </div>
-
-    <!-- Main Panel (hidden until logged in) -->
-    <div id="mainPanel" class="section hidden">
-        <div class="header-row">
-            <h2 class="panel-title">BrandStack</h2>
-            <button id="btnLogout" class="btn btn-small">Logout</button>
-        </div>
-
-        <!-- Project Selector -->
-        <div class="field">
-            <label for="projectSelect">Project</label>
-            <select id="projectSelect">
-                <option value="">Select a project...</option>
-            </select>
-        </div>
-
-        <!-- Output List -->
-        <div class="field">
-            <label>Outputs</label>
-            <div id="outputList" class="output-list">
-                <div class="muted">Select a project to load outputs</div>
-            </div>
-        </div>
-
-        <!-- Action Buttons -->
-        <div class="actions">
-            <button id="btnInsertStory" class="btn btn-action">Insert Brand Story</button>
-            <button id="btnPageLayout" class="btn btn-action">Generate Page Layout</button>
-            <button id="btnApplyStyles" class="btn btn-action">Apply Brand Styles</button>
-            <button id="btnNamingRoute" class="btn btn-action">Create Naming Route Page</button>
-            <button id="btnExperienceTable" class="btn btn-action">Create Experience Blueprint</button>
-            <button id="btnExportBack" class="btn btn-action">Export Copy Back</button>
-            <button id="btnLayoutQA" class="btn btn-action">Run Layout QA</button>
-        </div>
-
-        <!-- QA Report -->
-        <div id="qaReport" class="qa-report hidden">
-            <h3>Layout QA Report</h3>
-            <div id="qaResults"></div>
-        </div>
-
-        <!-- Status -->
-        <div id="actionStatus" class="status"></div>
-    </div>
-</body>
-</html>
+<header><h1>BrandStack <span>Studio</span></h1><p>Copy, connected to your canvas.</p></header>
+<main>
+<section id="loginSection">
+    <h2>Connect your Studio</h2><p class="muted">Use the Studio address supplied by your team.</p>
+    <label for="serverUrl">Studio URL</label><input id="serverUrl" type="text" placeholder="https://studio.example.com">
+    <label for="email">Email</label><input id="email" type="text" placeholder="you@example.com">
+    <label for="password">Password</label><input id="password" type="password" placeholder="Your Studio password">
+    <label class="check-row"><input id="rememberSession" type="checkbox"> Remember this session securely</label>
+    <button id="btnLogin" class="primary">Connect and sign in</button><p id="loginStatus" role="status" aria-live="polite" class="status"></p>
+</section>
+<section id="mainPanel" class="hidden">
+    <div class="row connection"><div><p id="connectionName"></p><p id="connectionUrl" class="muted"></p></div><button id="btnLogout" class="small">Sign out</button></div>
+    <label for="projectSelect">Project</label><div class="row"><select id="projectSelect"><option value="">Choose a project</option></select><button id="btnRefresh" class="small">Refresh</button></div>
+    <p id="projectAccess" class="muted"></p>
+    <div class="row section-label"><h2>Studio outputs</h2><span id="selectionCount" class="muted">0 selected</span></div>
+    <label for="outputFilter">Filter outputs</label><input id="outputFilter" type="text" placeholder="Filter by title or type">
+    <div id="outputList" class="output-list"><p class="muted">Choose a project to see its saved outputs.</p></div>
+    <p class="muted">Import adds new pages. Update keeps locally edited copy unchanged.</p>
+    <button id="btnImport" class="primary" disabled>Import selected copy</button><button id="btnUpdate" disabled>Update selected imports</button>
+    <div class="rule"></div><h2>Document tools</h2>
+    <button id="btnPageLayout" disabled>Create project deck in a new document</button>
+    <button id="btnApplyStyles" disabled>Apply brand styles to linked copy</button><button id="btnLayoutQA" disabled>Check document layout</button>
+    <section id="qaReport" class="report hidden"><h3>Layout checks</h3><div id="qaResults"></div></section>
+    <div class="rule"></div><h2>Bring edited copy back</h2>
+    <p class="muted">Preview linked text, then create a new review draft in Studio. Existing outputs keep their content and approval.</p>
+    <button id="btnPreviewBack" disabled>Preview copy-back</button>
+    <section id="copyBackPreview" class="report hidden">
+        <label for="reviewTitle">Review draft title</label><input id="reviewTitle" type="text" maxlength="200">
+        <label for="reviewCopy">Copy to send</label><textarea id="reviewCopy" rows="9" readonly></textarea>
+        <p id="previewSummary" class="muted"></p><button id="btnSendBack" class="primary">Create review draft</button><button id="btnCancelBack">Cancel</button>
+    </section>
+</section>
+</main><footer><p id="actionStatus" role="status" aria-live="polite" class="status"></p></footer></body></html>

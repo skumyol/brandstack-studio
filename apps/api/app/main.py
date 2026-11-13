@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import inspect as sa_inspect, text
 from app.core.config import get_settings
 from app.db.session import Base, engine, SessionLocal
-from app.routers import auth, chat, chat_stream, exports, models, outputs, project_data, projects, provider_keys, audit, usage, organizations, client_access, style_profiles, templates, hermes, intent, prompt_templates, presentation, planning
+from app.routers import auth, chat, chat_stream, exports, models, outputs, project_data, projects, provider_keys, audit, usage, organizations, client_access, style_profiles, templates, hermes, intent, prompt_templates, presentation, planning, indesign
 
 logging.basicConfig(
     level=logging.INFO,
@@ -174,6 +174,7 @@ app.include_router(intent.router)
 app.include_router(prompt_templates.router)
 app.include_router(presentation.router)
 app.include_router(planning.router)
+app.include_router(indesign.router)
 
 # Middleware (order matters: rate limit first, then audit)
 from app.middleware import RateLimitMiddleware, AuditMiddleware

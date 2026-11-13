@@ -368,6 +368,17 @@ class PromptTemplate(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class InDesignCopyBack(Base):
+    __tablename__ = "indesign_copy_backs"
+    __table_args__ = (UniqueConstraint("user_id", "project_id", "request_id", name="uq_indesign_copy_back_request"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    request_id: Mapped[str] = mapped_column(String(128))
+    payload_hash: Mapped[str] = mapped_column(String(64))
+    output_id: Mapped[int] = mapped_column(ForeignKey("output_documents.id"), index=True)
+
+
 class DocumentChunk(Base):
     __tablename__ = "document_chunks"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

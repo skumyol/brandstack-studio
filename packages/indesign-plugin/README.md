@@ -1,81 +1,134 @@
-# BrandStack Studio — InDesign UXP Plugin
+# BrandStack Studio — InDesign panel
 
-A UXP plugin panel for Adobe InDesign that connects to your BrandStack Studio instance and lets you pull brand strategy content directly into your InDesign documents.
+An implemented UXP panel for a customer's licensed InDesign 18.5+ installation.
+The developer machine does not need InDesign. Deployment is outside this work.
 
-## Features
+Transport, document-editing behavior, rendered controls and the real backend
+round trip are tested locally. Native UXP loading, font shaping and undo still
+need a pilot in InDesign; a browser/DOM double cannot establish those behaviors.
 
-7 actions per the BrandStack workflow:
+## Customer workflow
 
-1. **Insert Brand Story** — Fetches the `brand_story` output and inserts it as styled text frames on the current page.
-2. **Generate Page Layout** — Fetches deck JSON and creates a new InDesign document with one page per slide, with positioned title and body text frames.
-3. **Apply Brand Styles** — Creates/updates paragraph styles (BSTitle, BSSubtitle, BSBody, BSPageNum) and an accent color swatch from the project's visual style.
-4. **Create Naming Route Page** — Fetches `naming_routes` output and creates a new page with a structured table (Route Name, Rationale, Risk Level).
-5. **Create Experience Blueprint** — Fetches `experience_blueprint` output and creates a new page with a 4-column table (Touchpoint, Moment, Emotion, Action).
-6. **Export Copy Back** — Reads all text frames from the active document and uploads them to BrandStack as a `client_review` output.
-7. **Run Layout QA** — Scans the active document for overset text, empty frames, unstyled paragraphs, page count, and color definitions. Displays a report in the panel.
+1. **Connect and sign in.** Enter the team's Studio URL and Studio account.
+   Both a website URL and an explicit `/api` URL are supported, as is a direct
+   API URL. The URL must match the origin enabled in the plugin bundle.
+2. **Choose a project and outputs.** Filter saved outputs by title or type;
+   checked outputs are the only ones imported. Status and source version remain
+   visible. Draft, reviewed and approved text are not interchangeable.
+3. **Import selected copy.** Add styled title/body stories on new pages in the
+   active document, or create a document when none is open. Long body stories
+   thread through continuation pages. Existing page content is kept.
+4. **Update selected imports.** Fetch current Studio versions and update linked
+   stories only when their text still matches the last imported copy. Local
+   edits, newer imported versions and native tables are skipped with a report.
+5. **Use document tools.** Create a separate project deck, apply brand styles to
+   linked copy, and check overset/empty frames, local edits and missing fonts.
+6. **Preview copy-back.** Review the title and linked text before creating a new
+   `client_review` draft in Studio. Other projects, other Studio origins and
+   unlinked customer text are excluded. Threaded stories are read once.
 
-## Installation
+Copy-back preserves original outputs, approvals and workflow status. A retry
+uses the same request ID and returns the same draft, including after the API
+restarts. If a request ID is reused for different copy, the API rejects it.
+Viewers may read/import content; only project editors may copy it back.
 
-### Prerequisites
-- Adobe InDesign 2023+ (v18.0+)
-- [UXP Developer Tool](https://developer.adobe.com/indesign/uxp/devtool/) (for loading unpacked plugins)
-- BrandStack Studio API running (default: `http://localhost:9876`)
+## Connection and credentials
 
-### Steps
+The panel uses the existing login endpoint's bearer token with cookies omitted.
+Passwords are cleared after sign-in and never persisted. Tokens stay in memory
+unless the user chooses **Remember this session securely**, which uses UXP's
+encrypted `secureStorage`. Sign-out removes that saved session. Expired sessions
+return to sign-in. Local storage holds only the last Studio URL.
 
-1. Download the [UXP Developer Tool](https://developer.adobe.com/indesign/uxp/devtool/) from Adobe.
-2. Open UXP Developer Tool.
-3. Click **Add Plugin**.
-4. Select the `manifest.json` file from this directory.
-5. Click **Load** to load the plugin into InDesign.
-6. The BrandStack Studio panel will appear in InDesign's Window > Panels menu.
+Remote connections require HTTPS. HTTP is allowed only for loopback development.
+Network requests have a deadline and do not follow redirects. The packaged
+manifest and client both allow only the configured Studio origin; arbitrary
+customer URLs do not require granting access to every Internet domain.
 
-### For end users (packaged `.uxp` file)
+## Prepare a customer/test bundle
 
-Once the plugin is ready for distribution:
+From the repository root:
 
-1. Package as a `.uxp` file using UXP Developer Tool.
-2. Double-click the `.uxp` file to install via Adobe Creative Cloud.
-3. The panel will be available under **Window > Extensions > BrandStack Studio**.
-
-## Usage
-
-1. **Login** — Enter your BrandStack server URL, email, and password. Click Login.
-2. **Select a project** — Use the dropdown to pick a project.
-3. **View outputs** — The panel lists all outputs in the selected project.
-4. **Run actions** — Click any of the 7 action buttons to work with the content in InDesign.
-
-## Configuration
-
-The server URL is configurable in the login screen. The manifest declares network permissions for `localhost` and `127.0.0.1`. For production deployments, add your server domain to `manifest.json` under `requiredPermissions.network.domains`.
-
-## File Structure
-
-```
-indesign-plugin/
-├── manifest.json    — UXP plugin manifest (v5)
-├── index.html       — Panel UI
-├── index.js         — Plugin logic (API + InDesign DOM)
-├── styles.css       — Dark theme styling
-├── icons/
-│   ├── icon-24.png      — Panel icon (24×24)
-│   └── icon-24@2x.png   — Panel icon (48×48, retina)
-└── README.md        — This file
+```sh
+python3 scripts/package_indesign_plugin.py \
+  --server-url https://studio.example.com \
+  --plugin-id YOUR_ADOBE_ISSUED_PLUGIN_ID \
+  --output dist/brandstack-indesign-customer.zip
 ```
 
-## API Endpoints Used
+Replace the URL with an API/website reachable from the customer's machine.
+The command writes matching manifest permissions and connection configuration,
+includes runtime files/icons, excludes tests and secrets, and refuses to
+overwrite an existing archive. `localhost` on a customer's machine points to
+that customer's own computer.
 
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/auth/login` | POST | Authentication (cookie-based) |
-| `/projects` | GET | List user's projects |
-| `/projects/{id}/outputs` | GET | List outputs in a project |
-| `/projects/{id}/exports/deck-json` | POST | Get structured deck JSON |
-| `/projects/{id}/outputs` | POST | Create new output (Export Copy Back) |
+For a local development bundle, omit the options:
 
-## Limitations
+```sh
+python3 scripts/package_indesign_plugin.py
+```
 
-- Requires InDesign 18.0+ (UXP support)
-- Network permissions must include your BrandStack server domain
-- Cookie-based auth — the plugin must be able to reach the API server
-- No offline mode — all actions require API connectivity
+This produces `dist/brandstack-indesign-development.zip` for the local API on
+port 9876. It is a UXP source bundle, not a `.ccx` installer.
+
+## Load and distribute
+
+On a licensed customer/test machine:
+
+1. Extract the ZIP and enable developer mode in InDesign and Adobe's UXP
+   Developer Tool (UDT).
+2. Add the extracted `manifest.json` in UDT, select InDesign and load the plugin.
+3. Open the BrandStack Studio panel from InDesign's plugin UI.
+4. Run the acceptance checks below.
+5. Before broad distribution, obtain the Adobe-issued plugin ID and package a
+   `.ccx` using UDT. Customers install that package through Creative Cloud.
+
+See Adobe's [plugin requirements](https://developer.adobe.com/indesign/uxp/plugins/getting-started/),
+[packaging guide](https://developer.adobe.com/indesign/uxp/introduction/next-steps/distribution/packaging/)
+and [distribution options](https://developer.adobe.com/indesign/uxp/introduction/next-steps/distribution/distribution-options/).
+
+## Native acceptance
+
+- Connect to the team's reachable URL; verify manifest permissions, TLS and any
+  CORS requirements for the actual UXP origin. Configure an explicit origin if
+  needed; do not enable arbitrary credentialed browser origins.
+- Sign in, restart with/without remembering the session, expire the token and
+  sign out. Confirm the password does not remain in the field.
+- With two documents open, import bilingual output into the active one. Confirm
+  other content stays intact, page geometry and measurement settings are kept,
+  and body text continues without overset or missing CJK glyphs.
+- Update unmodified imports after a Studio edit. Then edit the local text and
+  confirm another update keeps that local edit and reports the conflict.
+- Check brand font/color fallback and that InDesign Undo restores each edit.
+- Preview copy-back; verify only the selected project's linked stories appear,
+  including edited titles and threaded text. Create a draft and retry after a
+  dropped response; there must be one draft and no changed approvals.
+- Confirm a view-only account cannot create drafts, including after its role
+  changes while the panel is open.
+
+## Verification
+
+```sh
+node --test packages/indesign-plugin/tests/*.test.js
+cd apps/api
+.venv/bin/python -m pytest tests/test_indesign_panel.py tests/test_indesign_package.py -q
+cd ../web
+pnpm exec playwright test e2e/indesign-panel.spec.ts
+```
+
+The HTTP test runs the actual JavaScript client against the actual API using a
+disposable account and bilingual content. It does not call a paid model.
+
+## Boundaries
+
+- Copy import converts Markdown headings/emphasis into editable plain text.
+  Markdown tables retain their source text; this version does not create native
+  InDesign tables or reconstruct arbitrary rich layout.
+- Updates protect text edits; they do not merge simultaneous designer and
+  Studio changes or automatically synchronize full layouts.
+- Copy-back sends the preview snapshot into a new draft. Document edits made
+  after preview require another preview to be included.
+- Styling uses named BrandStack paragraph styles. Applying brand styles is an
+  explicit action; visually review complex customer templates before delivery.
+- Native layout QA reports overset and font availability; it cannot judge
+  bilingual translation quality or guarantee correct glyph shaping.

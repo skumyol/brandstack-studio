@@ -2,11 +2,11 @@
     "manifestVersion": 5,
     "id": "com.brandstack.studio.indesign",
     "name": "BrandStack Studio",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "main": "index.html",
     "host": {
         "app": "IDSN",
-        "minVersion": "18.0"
+        "minVersion": "18.5"
     },
     "entrypoints": [
         {
@@ -44,14 +44,12 @@
     "requiredPermissions": {
         "network": {
             "domains": [
-                "http://localhost",
                 "http://localhost:9876",
-                "http://127.0.0.1",
-                "http://127.0.0.1:9876"
+                "http://127.0.0.1:9876",
+                "http://localhost:4567",
+                "http://127.0.0.1:4567"
             ]
         },
-        "localFileSystem": {
-            "request": false
-        }
+        "localFileSystem": "plugin"
     }
 }

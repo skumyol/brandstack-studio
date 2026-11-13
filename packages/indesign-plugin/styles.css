@@ -1,235 +1,28 @@
-/* BrandStack Studio — UXP Panel Styles
-   Dark theme matching InDesign's panel aesthetic */
-
-* {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-}
-
-body {
-    font-family: "Adobe Clean", "Segoe UI", sans-serif;
-    font-size: 12px;
-    color: #e0e0e0;
-    background: #2a2a2a;
-    padding: 8px;
-}
-
-.section {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.hidden {
-    display: none !important;
-}
-
-/* Header */
-.panel-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: #f0f0f0;
-    margin-bottom: 4px;
-}
-
-.header-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 4px;
-}
-
-/* Form fields */
-.field {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-}
-
-.field label {
-    font-size: 11px;
-    color: #999;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-input[type="text"],
-input[type="email"],
-input[type="password"],
-select {
-    background: #1e1e1e;
-    border: 1px solid #444;
-    color: #e0e0e0;
-    padding: 5px 8px;
-    font-size: 12px;
-    border-radius: 3px;
-    width: 100%;
-}
-
-input:focus,
-select:focus {
-    border-color: #4a90d9;
-    outline: none;
-}
-
-/* Buttons */
-.btn {
-    padding: 6px 12px;
-    border: 1px solid #444;
-    border-radius: 3px;
-    font-size: 12px;
-    cursor: pointer;
-    background: #3a3a3a;
-    color: #e0e0e0;
-    transition: background 0.15s;
-    width: 100%;
-}
-
-.btn:hover {
-    background: #4a4a4a;
-}
-
-.btn:active {
-    background: #2e2e2e;
-}
-
-.btn:disabled {
-    opacity: 0.4;
-    cursor: default;
-}
-
-.btn-primary {
-    background: #4a90d9;
-    border-color: #4a90d9;
-    color: #fff;
-    font-weight: 600;
-}
-
-.btn-primary:hover {
-    background: #5aa0e9;
-}
-
-.btn-small {
-    width: auto;
-    padding: 3px 10px;
-    font-size: 11px;
-}
-
-.btn-action {
-    text-align: left;
-    padding: 8px 12px;
-    margin-bottom: 4px;
-}
-
-.btn-action:hover {
-    border-color: #4a90d9;
-}
-
-/* Output list */
-.output-list {
-    background: #1e1e1e;
-    border: 1px solid #444;
-    border-radius: 3px;
-    padding: 6px;
-    max-height: 180px;
-    overflow-y: auto;
-}
-
-.output-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 3px 0;
-    font-size: 11px;
-}
-
-.output-item input[type="checkbox"] {
-    margin: 0;
-}
-
-.output-item .output-type {
-    color: #888;
-    font-size: 10px;
-    margin-left: 4px;
-}
-
-/* Status messages */
-.status {
-    font-size: 11px;
-    padding: 4px 0;
-    min-height: 16px;
-}
-
-.status.success {
-    color: #6fcf97;
-}
-
-.status.error {
-    color: #eb5757;
-}
-
-.status.info {
-    color: #4a90d9;
-}
-
-.muted {
-    color: #777;
-    font-size: 11px;
-    padding: 4px 0;
-}
-
-/* QA Report */
-.qa-report {
-    background: #1e1e1e;
-    border: 1px solid #444;
-    border-radius: 3px;
-    padding: 8px;
-    margin-top: 4px;
-}
-
-.qa-report h3 {
-    font-size: 12px;
-    margin-bottom: 6px;
-    color: #f0f0f0;
-}
-
-.qa-item {
-    padding: 3px 0;
-    font-size: 11px;
-    border-bottom: 1px solid #333;
-}
-
-.qa-item:last-child {
-    border-bottom: none;
-}
-
-.qa-pass {
-    color: #6fcf97;
-}
-
-.qa-fail {
-    color: #eb5757;
-}
-
-.qa-warn {
-    color: #f2c94c;
-}
-
-/* Scrollbar */
-::-webkit-scrollbar {
-    width: 6px;
-}
-
-::-webkit-scrollbar-track {
-    background: #1e1e1e;
-}
-
-::-webkit-scrollbar-thumb {
-    background: #555;
-    border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-    background: #666;
-}
+/* UXP-compatible flex layout and native controls. */
+* { box-sizing: border-box; }
+html { height: 100%; }
+body { height: 100%; display: flex; flex-direction: column; background: #f7f7f2; color: #202d28; font: 13px Arial, Helvetica, sans-serif; padding: 16px; margin: 0; }
+header { flex-shrink: 0; padding-bottom: 18px; border-bottom: 1px solid #dcdfd5; margin-bottom: 20px; }
+main { flex: 1; min-height: 0; overflow-y: auto; }
+footer { flex-shrink: 0; border-top: 1px solid #dcdfd5; margin-top: 8px; }
+h1 { font: 25px Georgia, serif; margin: 0 0 7px; } h1 span { color: #666d65; }
+h2 { font-size: 14px; font-weight: 600; margin: 0 0 10px; } h3 { font-size: 13px; margin: 0 0 10px; }
+p { line-height: 1.5; margin: 0 0 10px; } header p, .muted { color: #666d65; font-size: 12px; }
+label { display: block; font-size: 12px; margin: 12px 0 6px; }
+input[type=text], input[type=password], select, textarea { width: 100%; min-width: 0; border: 1px solid #c8cdc1; border-radius: 5px; padding: 9px; background: #fff; color: #202d28; font: 13px Arial, sans-serif; }
+select { flex: 1; } textarea { min-height: 160px; }
+button { display: block; width: 100%; min-height: 36px; padding: 9px 10px; margin-top: 8px; background: #eeefe8; color: #202d28; border: 1px solid #c8cdc1; border-radius: 5px; font-size: 12px; text-align: left; }
+button.primary { background: #365b47; border-color: #365b47; color: #fff; }
+button.small { width: auto; min-width: 60px; margin-top: 0; margin-left: 8px; text-align: center; }
+button:disabled { opacity: .45; } button:focus, input:focus, select:focus, textarea:focus { outline: 2px solid #365b47; }
+.row { display: flex; align-items: center; justify-content: space-between; }
+.connection { margin-bottom: 18px; } .connection div { flex: 1; min-width: 0; }
+.connection p { overflow-wrap: break-word; margin-bottom: 3px; } .section-label { margin-top: 22px; } .section-label h2 { margin-bottom: 6px; }
+.check-row { display: flex; align-items: center; margin: 12px 0; line-height: 1.5; } .check-row input { margin-right: 8px; flex-shrink: 0; }
+.output-list { max-height: 245px; overflow-y: auto; background: #fff; border: 1px solid #dcdfd5; border-radius: 5px; padding: 4px 10px; margin: 10px 0; }
+.output-item { display: flex; align-items: flex-start; padding: 10px 0; margin: 0; border-bottom: 1px solid #eeefe8; }
+.output-item input { margin: 2px 8px 0 0; flex-shrink: 0; } .output-item span { display: block; line-height: 1.4; overflow-wrap: break-word; }
+.output-item .meta { color: #666d65; font-size: 11px; margin-top: 4px; }
+.rule { border-top: 1px solid #dcdfd5; margin: 20px 0; } .report { background: #eeefe8; padding: 12px; border-radius: 5px; margin-top: 12px; }
+.status { min-height: 20px; margin-top: 12px; overflow-wrap: break-word; }
+.error { color: #a03228; } .success { color: #365b47; } .warning { color: #82560e; } .info { color: #4b6055; } .hidden { display: none; }
