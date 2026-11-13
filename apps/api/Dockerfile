@@ -26,7 +26,10 @@ COPY packages/prompts /app/packages/prompts
 COPY packages/schemas /app/packages/schemas
 COPY packages/hermes-skills /app/packages/hermes-skills
 
-RUN groupadd --gid 10001 brandstack \
+# Build contexts can carry restrictive modes (e.g. a 007 umask on the deploy
+# host); the runtime user must be able to read app and resource files.
+RUN chmod -R a+rX /app \
+    && groupadd --gid 10001 brandstack \
     && useradd --uid 10001 --gid brandstack --no-create-home brandstack \
     && mkdir -p /app/data /app/uploads \
     && chown -R brandstack:brandstack /app/data /app/uploads
