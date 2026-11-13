@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, ensure_project_thread
 from app.models import User
 from app.routers.projects import ensure_owner, ensure_editor
 from app.schemas import ChatRequest, MultimodalChatRequest
@@ -31,6 +31,7 @@ async def chat_stream(
 ):
     """Stream chat responses using Server-Sent Events via the LangGraph workflow graph."""
     ensure_editor(project_id, db, user)
+    ensure_project_thread(project_id, payload.thread_id, db)
 
     # Build initial graph state
     initial_state = {
@@ -81,16 +82,24 @@ async def chat_stream(
                     elif event_type == "validation":
                         yield f"event: validation\ndata: {json.dumps(data['validation'])}\n\n"
                     elif event_type == "critique":
-                        yield f"event: critique\ndata: {json.dumps({'scores': data.get('scores', {}), 'critique': data.get('critique', '')})}\n\n"
+                        yield f"event: critique\ndata: {json.dumps({'scores': data.get('scores', {}), 'critique': data.get('critique', ''), 'status': data.get('status', 'complete')})}\n\n"
                     elif event_type == "regenerate":
                         yield f"event: regenerate\ndata: {json.dumps({'message': data.get('message', '')})}\n\n"
+                    elif event_type == 'regenerate_failed':
+                        yield f"event: regenerate_failed\ndata: {json.dumps({'message': data.get('message', '')})}\n\n"
                     elif event_type == "tool_call":
                         yield f"event: tool_call\ndata: {json.dumps({'tool': data.get('tool', ''), 'args': data.get('args', {})})}\n\n"
                     elif event_type == "tool_result":
                         yield f"event: tool_result\ndata: {json.dumps({'tool': data.get('tool', ''), 'result': data.get('result', '')})}\n\n"
+                    elif event_type == "status":
+                        yield f"event: status\ndata: {json.dumps({'message': data.get('message', '')})}\n\n"
                 elif mode == "values":
                     final_state = data
 
+            # A graph error has already emitted an error event. Never turn an
+            # empty failed answer into a successful completion.
+            if not (final_state or {}).get('response'):
+                return
             # Send done event with final state
             done_data = {"full_response": (final_state or {}).get("response", "")}
             if (final_state or {}).get("brief_updated"):
@@ -122,6 +131,7 @@ async def brainstorm_stream(
 ):
     """Stream brainstorm responses using SSE via LangGraph brainstorm graph."""
     ensure_editor(project_id, db, user)
+    ensure_project_thread(project_id, payload.thread_id, db)
 
     initial_state = {
         "project_id": project_id,
@@ -166,6 +176,8 @@ async def brainstorm_stream(
                 elif mode == "values":
                     final_state = data
 
+            if not (final_state or {}).get('response'):
+                return
             done_data = {"full_response": (final_state or {}).get("response", "")}
             yield f"event: done\ndata: {json.dumps(done_data)}\n\n"
 
@@ -194,6 +206,7 @@ async def multimodal_stream(
 ):
     """Stream chat responses with multimodal attachments via LangGraph multimodal graph."""
     ensure_editor(project_id, db, user)
+    ensure_project_thread(project_id, payload.thread_id, db)
 
     # Build a display message that includes attachment info
     display_msg = payload.message
@@ -251,6 +264,8 @@ async def multimodal_stream(
                 elif mode == "values":
                     final_state = data
 
+            if not (final_state or {}).get('response'):
+                return
             done_data = {"full_response": (final_state or {}).get("response", "")}
             yield f"event: done\ndata: {json.dumps(done_data)}\n\n"
 
@@ -288,9 +303,20 @@ async def resume_stream(
 
     async def event_generator():
         try:
-            state = get_workflow_graph().get_state(config)
+            state = await get_workflow_graph().aget_state(config)
             if not state or not state.values:
                 yield f"event: error\ndata: {json.dumps({'error': 'No checkpoint found for thread_id'})}\n\n"
+                return
+
+            # Check the persisted state, not just the project in the URL. Raw
+            # checkpoint IDs are client supplied and may refer to another
+            # project or a different user's provider credentials.
+            if state.values.get("project_id") != project_id or state.values.get("user_id") != user.id:
+                yield f"event: error\ndata: {json.dumps({'error': 'No checkpoint found for this project and user'})}\n\n"
+                return
+
+            if not state.next and not state.values.get('response'):
+                yield f"event: error\ndata: {json.dumps({'error': 'This response did not finish. Please retry the message.'})}\n\n"
                 return
 
             if state.next:
@@ -312,12 +338,16 @@ async def resume_stream(
                         elif event_type == "validation":
                             yield f"event: validation\ndata: {json.dumps(data['validation'])}\n\n"
                         elif event_type == "critique":
-                            yield f"event: critique\ndata: {json.dumps({'scores': data.get('scores', {}), 'critique': data.get('critique', '')})}\n\n"
+                            yield f"event: critique\ndata: {json.dumps({'scores': data.get('scores', {}), 'critique': data.get('critique', ''), 'status': data.get('status', 'complete')})}\n\n"
                         elif event_type == "regenerate":
                             yield f"event: regenerate\ndata: {json.dumps({'message': data.get('message', '')})}\n\n"
+                        elif event_type == 'regenerate_failed':
+                            yield f"event: regenerate_failed\ndata: {json.dumps({'message': data.get('message', '')})}\n\n"
                     elif mode == "values":
                         final_state = data
 
+                if not (final_state or {}).get('response'):
+                    return
                 done_data = {"full_response": (final_state or {}).get("response", "")}
                 if (final_state or {}).get("brief_updated"):
                     done_data["brief_updated"] = True

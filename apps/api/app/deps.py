@@ -4,11 +4,21 @@ from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_, select
 from app.core.security import decode_access_token
 from app.db.session import get_db
-from app.models import Organization, OrgMember, Project, User
+from app.models import ChatThread, Organization, OrgMember, Project, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 
 ROLE_HIERARCHY = {"viewer": 0, "member": 1, "admin": 2, "owner": 3}
+
+
+def ensure_project_thread(project_id: int, thread_id: int, db: Session) -> ChatThread | None:
+    """Validate a thread after project access is checked; zero is legacy chat."""
+    if thread_id == 0:
+        return None
+    thread = db.query(ChatThread).filter(ChatThread.id == thread_id, ChatThread.project_id == project_id).first()
+    if not thread:
+        raise HTTPException(status_code=404, detail="Thread not found")
+    return thread
 
 def get_current_user(
     request: Request,

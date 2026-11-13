@@ -248,7 +248,12 @@ async def generate_brief(
     return {"fields": merged, "generated": generated, "raw": raw}
 
 @router.get("/{project_id}/next-step")
-def get_next_step(project_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+def get_next_step(project_id: int, step: str = "", db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Guidance for a workflow step: starter prompts, tips, and what comes next.
+
+    ``step`` selects the step being viewed; it defaults to the project's active step.
+    ``suggestions`` are prompts that can be sent as-is; ``tips`` are informational.
+    """
     project = ensure_project_access(project_id, db, user)
     from app.services.workflow import ordered_steps
     steps = ordered_steps(project)
@@ -259,6 +264,7 @@ def get_next_step(project_id: int, db: Session = Depends(get_db), user: User = D
             "instruction": "",
             "suggestion": "Start by setting up the project.",
             "suggestions": ["Start by setting up the project."],
+            "tips": [],
             "context": {
                 "has_brief": bool(project.brief and project.brief.content_markdown),
                 "outputs_for_step": 0,
@@ -266,7 +272,9 @@ def get_next_step(project_id: int, db: Session = Depends(get_db), user: User = D
                 "next_step": None,
             },
         }
-    current = next((s for s in steps if s.status == "active"), None)
+    current = next((s for s in steps if step and s.step_key == step), None)
+    if not current:
+        current = next((s for s in steps if s.status == "active"), None)
     if not current:
         current = next((s for s in steps if s.status not in ("completed", "skipped")), steps[0])
     from app.services.prompts import STEP_INSTRUCTIONS
@@ -282,108 +290,105 @@ def get_next_step(project_id: int, db: Session = Depends(get_db), user: User = D
         ChatMessage.workflow_step == current.step_key,
     ).scalar() or 0
 
+    label = current.label
     suggestions = {
         "intake": [
-            "Summarize the project brief and identify missing information.",
-            "What are the key challenges and goals for this branding project?",
-            "Tell me about the hotel's location, target market, and competitive set.",
+            "Turn what we know into a working project brief and list the open questions for the client.",
+            "What is the single strategic challenge for this project, and what decisions does it force?",
+            "Which missing inputs would most change the strategy? Rank them.",
         ],
         "context_analysis": [
-            "Analyze the site, market, and competitive context.",
-            "What cultural and market factors should shape this brand?",
-            "Research the competitive landscape and identify white space.",
+            "Write the full context analysis, ending each observation with its brand implication.",
+            "What does each competitor actually own in customers' minds, and where is the white space?",
+            "Which local or cultural truths could this brand credibly use, and which are clichés to avoid?",
         ],
         "audience": [
-            "Define primary audience segments and their motivations.",
-            "Who are the guests and what emotional needs drive their choices?",
-            "Map the audience journey from discovery to advocacy.",
+            "Define 2–4 audience segments by motivation and decision trigger, ranked, with who this is not for.",
+            "What words would our primary audience use to describe what they want from a place like this?",
+            "What does each segment imply for positioning and experience design?",
         ],
         "brand_opportunity": [
-            "Identify the strategic tension and brand opportunity.",
-            "What is the unique angle no competitor is owning?",
-            "Where does the market gap meet this property's strengths?",
+            "Define the brand opportunity: the tension, the white space, and why only this project can own it.",
+            "What would the brand have to give up to own this opportunity?",
+            "Stress-test the opportunity: is the gap real, or is there no demand?",
         ],
         "positioning": [
-            "Develop 2-3 positioning routes and recommend one.",
-            "Create distinct positioning options with trade-offs.",
-            "Which positioning route best fits the client's ambition?",
+            "Develop 3 positioning routes, evaluate each, and recommend one with a positioning statement.",
+            "Which route could a competitor claim too? Sharpen or cut it.",
+            "Write the 'this brand is not / will never' boundaries for the recommended route.",
         ],
         "brand_story": [
-            "Write a brand story based on the approved positioning.",
-            "Craft a narrative that connects the property to its place.",
-            "Develop the brand story with emotional and rational layers.",
+            "Write the brand story from the approved positioning: narrative logic, core story, and short version.",
+            "What tension or 'villain' does this brand stand against?",
+            "Give me 5 tagline thought-starters and say which is strongest.",
         ],
         "pillars": [
-            "Create 4-5 brand pillars with operational implications.",
-            "What are the core beliefs that guide every brand decision?",
-            "Define pillars that translate into guest experience touchpoints.",
+            "Build 3–5 brand pillars with meaning, proof, and experience implication.",
+            "Which pillars overlap or lack proof? Tighten them.",
+            "Turn each pillar into a do / don't rule for designers and operators.",
         ],
         "naming": [
-            "Develop naming routes with rationale and risks.",
-            "Generate name options across different strategic directions.",
-            "What naming architecture works for this brand family?",
+            "Develop 4–6 naming territories with options, a shortlist table, and a recommendation.",
+            "Run the seven naming tests on our current shortlist and rank the names.",
+            "Which names have pronunciation or meaning risks in our target languages?",
         ],
         "experience_blueprint": [
-            "Map the guest journey and signature experiences.",
-            "Design the key moments that define this brand experience.",
-            "Translate brand pillars into operational experience standards.",
+            "Map the guest or customer journey with touchpoints, delivery detail, and owners, plus 3–5 signature experiences.",
+            "Which signature experience is hardest to operate, and how do we make it feasible?",
+            "Where in the journey should the brand be felt most strongly, and why?",
         ],
         "design_sensory_cues": [
-            "Translate pillars into material and sensory cues.",
-            "What textures, colors, and materials express this brand?",
-            "Define the sensory language for spaces and communications.",
+            "Translate each pillar into 4–6 specific design and sensory cues a designer can brief from.",
+            "Which cues conflict with each other, and how do we resolve them?",
+            "Name real materials, finishes, and light temperatures for the arrival sequence.",
         ],
         "visual_identity_brief": [
-            "Define typography, color, and layout direction.",
-            "What visual personality matches the brand story?",
-            "Brief the design team on visual identity direction.",
+            "Write the visual identity brief: strategy statement, logo, color, type, imagery, and layout.",
+            "Which visual clichés in this category should the identity deliberately avoid?",
+            "Suggest real typeface pairings and a palette with HEX values, with rationale.",
         ],
         "deck_outline": [
-            "Structure the client deck with one key message per slide.",
-            "Outline the presentation flow for maximum persuasion.",
-            "Plan the deck structure with supporting evidence per slide.",
+            "Outline the client deck slide by slide, one key message per slide, marking decision slides.",
+            "Write the opening script for the presentation.",
+            "What will a skeptical client challenge, and which slide answers it?",
         ],
         "critique": [
-            "Critique the work for strategic logic and feasibility.",
-            "Run a red-team review on the outputs so far.",
-            "What would a skeptical client challenge in this work?",
+            "Run a red-team critique of our saved outputs with scores and a revision direction.",
+            "Where are we using generic or inflated language? Quote it and suggest rewrites.",
+            "What would a skeptical client or operator challenge first?",
         ],
         "client_review": [
-            "Summarize client feedback and decisions.",
-            "What did the client respond to most strongly?",
-            "Capture the key decisions and next steps from the review.",
+            "Turn the client feedback into a feedback matrix with a revision plan.",
+            "Which feedback is preference and which is a strategic issue? Recommend what to push back on.",
+            "Draft our response to the client's main concerns.",
         ],
         "client_email": [
-            "Draft a client-facing email summarizing the work.",
-            "Write a follow-up email with key recommendations.",
-            "Compose a client update with clear next steps.",
+            "Draft a client email presenting the latest work with one clear ask and a deadline.",
+            "Write a short follow-up confirming the decisions from our last review.",
+            "Draft an email asking the client for the missing inputs, ranked by importance.",
         ],
         "final_handover": [
-            "Compile deliverables and handover notes.",
-            "Summarize everything for the implementation team.",
-            "Create a handover package with all key decisions.",
+            "Compile the final handover: approved deliverables, key decisions, open items, and team notes.",
+            "List every open item with an owner and a due date.",
+            "Write handover notes a new designer could act on without a meeting.",
         ],
     }
 
-    step_suggestions = suggestions.get(current.step_key, ["Work on this step."])
+    step_suggestions = suggestions.get(current.step_key, [f"Draft the full {label} deliverable from the brief and saved outputs."])
 
-    # Build context-aware suggestion list
-    all_suggestions = []
-
+    # Prompts the strategist can send as-is
+    all_suggestions: list[str] = []
     if not has_brief and current.step_key != "intake":
-        all_suggestions.append("Start by filling out the project brief — it will improve AI responses across all steps.")
+        all_suggestions.append("Draft a working project brief from what we know so far, and list what is missing.")
+    all_suggestions.extend(step_suggestions)
 
+    # Informational tips (not sendable)
+    tips: list[str] = []
+    if not has_brief:
+        tips.append("No project brief yet. Responses improve a lot once the brief is filled in.")
     if output_count > 0 and current.step_key != "critique":
-        all_suggestions.append(f"You have {output_count} saved output(s) for this step. Run a critique to stress-test them.")
+        tips.append(f"{output_count} saved output(s) for this step. Ask for a critique to stress-test them.")
 
-    if chat_count == 0:
-        all_suggestions.append(f"This is your first chat in {current.label}. {step_suggestions[0]}")
-    else:
-        all_suggestions.append(step_suggestions[0])
-
-    all_suggestions.extend(step_suggestions[1:])
-
-    # Add next-step suggestion if current step has outputs
     next_step = None
     found_current = False
     for s in steps:
@@ -394,7 +399,7 @@ def get_next_step(project_id: int, db: Session = Depends(get_db), user: User = D
             found_current = True
 
     if next_step and output_count > 0:
-        all_suggestions.append(f"Ready to move on? You could start {next_step.label} next.")
+        tips.append(f"Ready to move on? {next_step.label} is next.")
 
     return {
         "step_key": current.step_key,
@@ -402,6 +407,7 @@ def get_next_step(project_id: int, db: Session = Depends(get_db), user: User = D
         "instruction": STEP_INSTRUCTIONS.get(current.step_key, ""),
         "suggestion": step_suggestions[0],
         "suggestions": all_suggestions,
+        "tips": tips,
         "context": {
             "has_brief": has_brief,
             "outputs_for_step": output_count,

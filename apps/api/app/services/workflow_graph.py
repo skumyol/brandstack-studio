@@ -51,9 +51,9 @@ from app.services.graph_nodes import (
     brainstorm_node,
     multimodal_node,
     hermes_node,
+    should_run_critique,
     should_route_to_hermes,
 )
-from app.services.output_validator import CONTENT_GENERATING_STEPS
 
 log = logging.getLogger("brandstack")
 
@@ -126,15 +126,16 @@ def _route_after_chat(state: dict) -> str:
 
     Routes to:
     - "intake_post" for intake step
-    - "critique" for content-generating steps
+    - "critique" for content-generating steps when the reply is a full
+      deliverable (quick conversational answers skip self-critique)
     - "END" for everything else
     """
+    if state.get('response') == '':
+        return 'END'
     step = state.get("workflow_step", "")
     if step == "intake":
         return "intake_post"
-    if step in CONTENT_GENERATING_STEPS:
-        return "critique"
-    return "END"
+    return should_run_critique(state)
 
 
 def _route_after_critique(state: dict) -> str:

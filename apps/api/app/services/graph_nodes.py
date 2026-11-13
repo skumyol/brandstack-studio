@@ -11,6 +11,7 @@ Future phases will add per-step nodes with tool calling.
 from __future__ import annotations
 
 import json
+import asyncio
 import logging
 from datetime import datetime, timezone
 from langgraph.config import get_stream_writer
@@ -19,20 +20,22 @@ from app.db.session import SessionLocal as _DefaultSessionLocal
 from app.models import ChatMessage, ChatThread, ProjectBrief, User, Project
 from app.services.context_retrieval import retrieve_project_context, context_to_prompt_sections
 from app.services.model_router import ModelRouter
-from app.services.model_routing import resolve_model
-from app.services.output_validator import validate_output, CONTENT_GENERATING_STEPS
+from app.services.model_routing import classify_turn, is_analytical_question, resolve_model
+from app.services.output_validator import validate_reply, looks_like_deliverable, CONTENT_GENERATING_STEPS
 from app.services.prompts import (
     build_chat_prompt,
     build_brief_generation_prompt,
     build_brainstorm_prompt,
     build_critique_prompt,
+    build_automatic_critique_prompt,
     get_brief_fields,
     brief_fields_to_markdown,
     get_temperature,
     parse_critique_scores,
     validate_critique_scores,
 )
-from app.services.tools import TOOL_DEFINITIONS, execute_tool, MAX_TOOL_ITERATIONS
+from app.services.prompt_overrides import get_active_step_override
+from app.services.tools import TOOL_DEFINITIONS, execute_tool, MAX_TOOL_ITERATIONS, wants_tools, with_tool_results
 from app.services.hermes_bridge import HermesBridge, HermesDisabledError, HermesError
 from app.core.config import get_settings
 
@@ -103,6 +106,26 @@ async def save_user_message_node(state: dict) -> dict:
         db.close()
 
 
+def _reasoning_progress(writer, interval: float = 1.5):
+    """Throttled status events while a reasoning model thinks before writing."""
+    import time
+    progress = {"chars": 0, "last": 0.0}
+
+    def on_reasoning(text: str) -> None:
+        progress["chars"] += len(text)
+        now = time.monotonic()
+        if now - progress["last"] >= interval:
+            progress["last"] = now
+            words = max(1, progress["chars"] // 6)
+            writer({"type": "status", "message": f"Thinking it through… ({words:,} words of reasoning so far)"})
+
+    return on_reasoning
+
+
+def _provider_metadata(writer, agent):
+    return lambda provider, model: writer({'type': 'metadata', 'provider': provider, 'model': model, 'agent': agent})
+
+
 async def chat_node(state: dict) -> dict:
     """Generate the assistant response by streaming from the model router.
 
@@ -137,98 +160,67 @@ async def chat_node(state: dict) -> dict:
             state["workflow_step"],
             state["user_message"],
             full_context=state.get("context_text", ""),
+            step_override=get_active_step_override(db, state.get("user_id"), state["workflow_step"]),
             chat_history=chat_history,
         )
 
         # Resolve provider/model (supports "auto" routing)
         available_providers = list(ModelRouter(db, user)._get_all_keys().keys())
+        turn = classify_turn(state["user_message"], has_history=bool((state.get("context") or {}).get("chat_history")))
         resolved_provider, resolved_model = resolve_model(
             state["provider"], state["model"], state["workflow_step"], available_providers,
-            agent=state["agent"],
+            agent=state["agent"], turn=turn,
         )
         writer({"type": "metadata", "provider": resolved_provider, "model": resolved_model, "agent": state["agent"]})
 
         router = ModelRouter(db, user)
         temp = get_temperature(state["workflow_step"])
+        on_reasoning = _reasoning_progress(writer)
 
-        # ─── Tool calling loop (non-streaming) ──────────────────────
+        # ─── Optional research round (non-streaming) ────────────────
+        # A tool-enabled completion cannot stream, so a full deliverable
+        # written through it arrives in one block after minutes. Tools are
+        # only offered when the message asks for research or a lookup, and
+        # the final answer always streams.
         tool_results_log = []
-        tool_iterations = 0
-        tool_messages = list(messages)
+        stream_messages = messages
 
-        # Only attempt tool calling for OpenAI-compatible providers (not anthropic, not mock)
         supports_tools = resolved_provider in ("openai", "openrouter", "deepseek", "qwen")
-
-        if supports_tools:
-            for _ in range(MAX_TOOL_ITERATIONS):
-                result = await router.complete_with_tools(
-                    resolved_provider, resolved_model, tool_messages, TOOL_DEFINITIONS, temperature=temp,
-                    usage={"project_id": state["project_id"], "agent": state["agent"], "workflow_step": state["workflow_step"]},
+        if supports_tools and wants_tools(state["user_message"]):
+            writer({"type": "status", "message": "Researching…"})
+            result = await router.complete_with_tools(
+                resolved_provider, resolved_model, messages, TOOL_DEFINITIONS, temperature=temp,
+                usage={"project_id": state["project_id"], "agent": state["agent"], "workflow_step": state["workflow_step"]},
+            )
+            for tc in result["tool_calls"][:MAX_TOOL_ITERATIONS]:
+                writer({"type": "tool_call", "tool": tc["name"], "args": tc["arguments"]})
+                log.info(f"Tool call: {tc['name']}({tc['arguments']})")
+                tool_result = await execute_tool(
+                    tc["name"], tc["arguments"],
+                    db=db, user=user, project_id=state["project_id"],
+                    model_router=router, provider=resolved_provider, model=resolved_model,
                 )
-
-                if not result["tool_calls"]:
-                    # No tool calls — use the content from this call
-                    if result["content"]:
-                        tool_messages.append({"role": "assistant", "content": result["content"]})
-                    break
-
-                # Execute tool calls
-                tool_iterations += 1
-                # Append assistant message with tool_calls to conversation
-                tool_messages.append({"role": "assistant", "content": result["content"] or "", "tool_calls": [
-                    {"id": tc["id"], "type": "function", "function": {"name": tc["name"], "arguments": json.dumps(tc["arguments"])}}
-                    for tc in result["tool_calls"]
-                ]})
-
-                for tc in result["tool_calls"]:
-                    writer({"type": "tool_call", "tool": tc["name"], "args": tc["arguments"]})
-                    log.info(f"Tool call: {tc['name']}({tc['arguments']})")
-
-                    tool_result = await execute_tool(
-                        tc["name"], tc["arguments"],
-                        db=db, user=user, project_id=state["project_id"],
-                        model_router=router, provider=resolved_provider, model=resolved_model,
-                    )
-
-                    writer({"type": "tool_result", "tool": tc["name"], "result": tool_result[:500]})
-                    tool_results_log.append({"tool": tc["name"], "args": tc["arguments"], "result": tool_result})
-
-                    # Append tool result to conversation
-                    tool_messages.append({"role": "tool", "tool_call_id": tc["id"], "content": tool_result})
-
-                # Loop back to get model's response with tool results
-            else:
-                # Max iterations reached — stream whatever we have
-                if result["content"]:
-                    pass  # Will be streamed below
-        else:
-            # Non-tool providers: skip tool calling entirely
-            result = {"content": "", "tool_calls": [], "finish_reason": "stop"}
+                writer({"type": "tool_result", "tool": tc["name"], "result": tool_result[:500]})
+                tool_results_log.append({"tool": tc["name"], "args": tc["arguments"], "result": tool_result})
+            if tool_results_log:
+                stream_messages = with_tool_results(messages, tool_results_log)
 
         # ─── Stream the final response ──────────────────────────────
-        # If we got content from the tool-calling loop, stream it directly
-        # Otherwise, do a normal streaming call (without tools)
         full_response = []
-
-        if supports_tools and result.get("content") and not result.get("tool_calls"):
-            # We already have the content from the tool-calling loop
-            full_response.append(result["content"])
-            writer({"type": "chunk", "text": result["content"]})
-        else:
-            # Stream normally (either no tools supported, or we need to re-stream after tool results)
-            # For post-tool-call streaming, use the accumulated tool_messages
-            stream_messages = tool_messages if tool_iterations > 0 else messages
-            async for chunk in router.stream(
-                resolved_provider, resolved_model, stream_messages, temperature=temp
-            ):
-                full_response.append(chunk)
-                writer({"type": "chunk", "text": chunk})
+        async for chunk in router.stream(
+            resolved_provider, resolved_model, stream_messages, temperature=temp, on_reasoning=on_reasoning,
+            on_provider=_provider_metadata(writer, state['agent']),
+        ):
+            full_response.append(chunk)
+            writer({"type": "chunk", "text": chunk})
 
         complete_text = "".join(full_response)
+        resolved_provider = router.last_provider or resolved_provider
+        resolved_model = router.last_model or resolved_model
 
         # Validate output for content-generating steps
         try:
-            validation = validate_output(state["workflow_step"], complete_text, project.project_type)
+            validation = validate_reply(state["workflow_step"], complete_text, project.project_type, user_message=state["user_message"])
             if validation.errors or validation.warnings or validation.missing_sections:
                 writer({"type": "validation", "validation": validation.to_dict()})
         except Exception as e:
@@ -267,7 +259,7 @@ async def chat_node(state: dict) -> dict:
         return {
             "response": complete_text,
             "tool_results": tool_results_log if tool_results_log else None,
-            "tool_iterations": tool_iterations,
+            "tool_iterations": 1 if tool_results_log else 0,
         }
     except Exception as e:
         log.error(f"Chat node error: {e}")
@@ -426,27 +418,41 @@ async def critique_node(state: dict) -> dict:
         if not user:
             return {"critique_scores": {}, "critique_content": ""}
 
+        writer({"type": "status", "message": "Reviewing the draft against the quality bar…"})
         context = project.brief.content_markdown if project.brief else project.name
-        messages = build_critique_prompt(response, context)
+        messages = build_automatic_critique_prompt(response, context)
 
         available_providers = list(ModelRouter(db, user)._get_all_keys().keys())
+        # Automatic self-critique is a scoring pass: use the fast tier so the
+        # strategist isn't kept waiting after the answer has finished.
         resolved_provider, resolved_model = resolve_model(
-            state["provider"], state["model"], "critique", available_providers
+            state["provider"], state["model"], "critique", available_providers, turn="quick",
         )
 
-        critique_text = await ModelRouter(db, user).complete(
+        critique_text = await asyncio.wait_for(ModelRouter(db, user).complete(
             resolved_provider, resolved_model, messages,
             temperature=get_temperature("critique"),
             usage={"project_id": state["project_id"], "agent": "red_team_critic", "workflow_step": "critique"},
-        )
+            max_tokens=1600, reasoning_effort='low',
+        ), timeout=get_settings().auto_critique_timeout_sec)
 
         scores = parse_critique_scores(critique_text)
+        if validate_critique_scores(scores):
+            note = 'Automatic review returned incomplete scores. The draft is preserved; request a separate critique before sharing it.'
+            writer({'type': 'critique', 'status': 'invalid', 'scores': {}, 'critique': note})
+            return {'critique_scores': {}, 'critique_content': note}
 
         writer({"type": "critique", "scores": scores, "critique": critique_text})
 
         return {"critique_scores": scores, "critique_content": critique_text}
+    except asyncio.TimeoutError:
+        log.warning('Automatic draft review exceeded its time budget')
+        writer({'type': 'status', 'message': 'Draft ready. Automatic review timed out; you can request a critique separately.'})
+        writer({'type': 'critique', 'status': 'timed_out', 'scores': {}, 'critique': 'Automatic review timed out. This draft has not received a complete review; request a separate critique before sharing it.'})
+        return {'critique_scores': {}, 'critique_content': ''}
     except Exception as e:
         log.warning(f"Self-critique node failed: {e}")
+        writer({'type': 'critique', 'status': 'failed', 'scores': {}, 'critique': 'Automatic review could not be completed. The draft is preserved; request a separate critique before sharing it.'})
         return {"critique_scores": {}, "critique_content": ""}
     finally:
         db.close()
@@ -455,7 +461,12 @@ async def critique_node(state: dict) -> dict:
 def should_run_critique(state: dict) -> str:
     """Conditional edge: run critique for content-generating steps, skip otherwise."""
     step = state.get("workflow_step", "")
+    if is_analytical_question(state.get('user_message', '')):
+        return 'END'
     if step in CONTENT_GENERATING_STEPS:
+        response = state.get("response")
+        if response is not None and not looks_like_deliverable(response, step):
+            return "END"
         return "critique"
     return "END"
 
@@ -500,6 +511,7 @@ async def regenerate_node(state: dict) -> dict:
             state["workflow_step"],
             state["user_message"],
             full_context=state.get("context_text", ""),
+            step_override=get_active_step_override(db, state.get("user_id"), state["workflow_step"]),
             chat_history=chat_history,
         )
 
@@ -523,12 +535,16 @@ async def regenerate_node(state: dict) -> dict:
         temp = get_temperature(state["workflow_step"])
         router = ModelRouter(db, user)
         async for chunk in router.stream(
-            resolved_provider, resolved_model, original_messages, temperature=temp
+            resolved_provider, resolved_model, original_messages, temperature=temp,
+            on_reasoning=_reasoning_progress(writer),
+            on_provider=_provider_metadata(writer, state['agent']),
         ):
             full_response.append(chunk)
             writer({"type": "chunk", "text": chunk})
 
         complete_text = "".join(full_response)
+        resolved_provider = router.last_provider or resolved_provider
+        resolved_model = router.last_model or resolved_model
 
         try:
             router.record_llm_usage(
@@ -555,12 +571,17 @@ async def regenerate_node(state: dict) -> dict:
 
         if existing:
             existing.content = complete_text
+            existing.provider = resolved_provider
+            existing.model = resolved_model
             db.commit()
 
         return {"response": complete_text, "regenerated": True}
     except Exception as e:
         log.error(f"Regenerate node error: {e}")
-        writer({"type": "error", "error": str(e)})
+        if state.get('response'):
+            writer({'type': 'regenerate_failed', 'message': 'Automatic revision did not finish. The original draft is kept.'})
+        else:
+            writer({'type': 'error', 'error': str(e)})
         return {"response": state.get("response", ""), "regenerated": True}
     finally:
         db.close()
@@ -586,12 +607,17 @@ async def brainstorm_node(state: dict) -> dict:
             writer({"type": "error", "error": "User not found"})
             return {"response": ""}
 
-        # Fetch brainstorm history (last 12 messages, chronological)
+        # Fetch brainstorm history (most recent 12 messages, chronological)
         brainstorm_rows = db.query(ChatMessage).filter(
             ChatMessage.project_id == project.id,
             ChatMessage.agent == "brainstorm",
-        ).order_by(ChatMessage.created_at.asc()).limit(12).all()
+        ).order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).limit(12).all()
+        brainstorm_rows.reverse()
         brainstorm_history = [{"role": r.role, "content": r.content} for r in brainstorm_rows]
+        # The current user turn may already be persisted; don't send it twice.
+        if (brainstorm_history and brainstorm_history[-1]["role"] == "user"
+                and brainstorm_history[-1]["content"] == state["user_message"]):
+            brainstorm_history.pop()
 
         messages = build_brainstorm_prompt(
             project.name, project.project_type, state["user_message"], brainstorm_history
@@ -607,12 +633,15 @@ async def brainstorm_node(state: dict) -> dict:
         temp = get_temperature("brainstorm")
         router = ModelRouter(db, user)
         async for chunk in router.stream(
-            resolved_provider, resolved_model, messages, temperature=temp
+            resolved_provider, resolved_model, messages, temperature=temp,
+            on_provider=_provider_metadata(writer, state['agent']),
         ):
             full_response.append(chunk)
             writer({"type": "chunk", "text": chunk})
 
         complete_text = "".join(full_response)
+        resolved_provider = router.last_provider or resolved_provider
+        resolved_model = router.last_model or resolved_model
 
         # Record usage
         try:
@@ -681,6 +710,7 @@ async def multimodal_node(state: dict) -> dict:
             state["workflow_step"],
             user_message,
             full_context=state.get("context_text", ""),
+            step_override=get_active_step_override(db, state.get("user_id"), state["workflow_step"]),
             chat_history=chat_history,
         )
 
@@ -688,24 +718,30 @@ async def multimodal_node(state: dict) -> dict:
         resolved_provider, resolved_model = resolve_model(
             state["provider"], state["model"], state["workflow_step"], available_providers
         )
-        writer({"type": "metadata", "provider": resolved_provider, "model": resolved_model, "agent": state["agent"]})
-
         attachments = state.get("attachments") or []
+        if any(str(att.get("mime_type", "")).startswith("image/") for att in attachments):
+            # The default text model can't see images; use the Qwen multimodal model.
+            from app.services.tools import vision_model_for
+            resolved_provider, resolved_model = vision_model_for(resolved_provider, resolved_model, ModelRouter(db, user))
+        writer({"type": "metadata", "provider": resolved_provider, "model": resolved_model, "agent": state["agent"]})
 
         full_response = []
         temp = get_temperature(state["workflow_step"])
         router = ModelRouter(db, user)
         async for chunk in router.stream_multimodal(
-            resolved_provider, resolved_model, messages, attachments, temperature=temp
+            resolved_provider, resolved_model, messages, attachments, temperature=temp,
+            on_provider=_provider_metadata(writer, state['agent']),
         ):
             full_response.append(chunk)
             writer({"type": "chunk", "text": chunk})
 
         complete_text = "".join(full_response)
+        resolved_provider = router.last_provider or resolved_provider
+        resolved_model = router.last_model or resolved_model
 
         # Validate output for content-generating steps
         try:
-            validation = validate_output(state["workflow_step"], complete_text, project.project_type)
+            validation = validate_reply(state["workflow_step"], complete_text, project.project_type)
             if validation.errors or validation.warnings or validation.missing_sections:
                 writer({"type": "validation", "validation": validation.to_dict()})
         except Exception as e:
@@ -791,6 +827,7 @@ async def hermes_node(state: dict) -> dict:
             state["workflow_step"],
             state["user_message"],
             full_context=state.get("context_text", ""),
+            step_override=get_active_step_override(db, state.get("user_id"), state["workflow_step"]),
             chat_history=chat_history,
         )
 
@@ -817,7 +854,7 @@ async def hermes_node(state: dict) -> dict:
             complete_text = "".join(full_response)
 
             try:
-                validation = validate_output(state["workflow_step"], complete_text, project.project_type)
+                validation = validate_reply(state["workflow_step"], complete_text, project.project_type)
                 if validation.errors or validation.warnings or validation.missing_sections:
                     writer({"type": "validation", "validation": validation.to_dict()})
             except Exception as e:

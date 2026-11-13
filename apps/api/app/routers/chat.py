@@ -1,12 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.db.session import get_db
-from app.deps import get_current_user
+from app.deps import get_current_user, ensure_project_thread
 from app.models import ChatMessage, ChatThread, OutputDocument, User
 from app.routers.projects import ensure_owner, ensure_editor
 from app.schemas import ChatMessageOut, ChatRequest, ChatResponse, ChatThreadCreate, ChatThreadOut
 from app.services.model_router import ModelRouter
+from app.services.model_routing import classify_turn, resolve_model
 from app.services.prompts import build_chat_prompt, get_temperature
+from app.services.prompt_overrides import get_active_step_override
 from app.services.context_retrieval import retrieve_project_context, context_to_prompt_sections
 from datetime import datetime, timezone
 
@@ -70,8 +72,8 @@ def delete_thread(project_id: int, thread_id: int, db: Session = Depends(get_db)
 @router.delete("/threads/{thread_id}/messages")
 def clear_thread(project_id: int, thread_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     ensure_editor(project_id, db, user)
-    db.query(ChatMessage).filter(ChatMessage.thread_id == thread_id).delete()
-    thread = db.query(ChatThread).filter(ChatThread.id == thread_id).first()
+    thread = ensure_project_thread(project_id, thread_id, db)
+    db.query(ChatMessage).filter(ChatMessage.project_id == project_id, ChatMessage.thread_id == thread_id).delete()
     if thread:
         thread.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -115,29 +117,36 @@ def list_messages(project_id: int, thread_id: int | None = None, workflow_step: 
 @router.post("", response_model=ChatResponse)
 async def chat(project_id: int, payload: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     project = ensure_editor(project_id, db, user)
+    ensure_project_thread(project_id, payload.thread_id, db)
     brief = project.brief.content_markdown if project.brief else ""
 
-    ctx = retrieve_project_context(db, project, workflow_step=payload.workflow_step)
+    ctx = retrieve_project_context(db, project, workflow_step=payload.workflow_step,
+                                   thread_id=payload.thread_id, current_message=payload.message)
     full_context = context_to_prompt_sections(ctx)
 
     db.add(ChatMessage(project_id=project.id, user_id=user.id, role="user", content=payload.message, provider=payload.provider, model=payload.model, agent=payload.agent, workflow_step=payload.workflow_step, thread_id=payload.thread_id))
     db.commit()
 
-    messages = build_chat_prompt(project.name, project.project_type, brief, payload.agent, payload.workflow_step, payload.message, full_context=full_context, chat_history=ctx["chat_history"])
+    messages = build_chat_prompt(project.name, project.project_type, brief, payload.agent, payload.workflow_step, payload.message, full_context=full_context, chat_history=ctx["chat_history"], step_override=get_active_step_override(db, user.id, payload.workflow_step))
     temp = get_temperature(payload.workflow_step)
     router = ModelRouter(db, user)
+    provider, model = resolve_model(
+        payload.provider, payload.model, payload.workflow_step, list(router._get_all_keys()),
+        agent=payload.agent, turn=classify_turn(payload.message, has_history=bool(ctx["chat_history"])),
+    )
     # complete() bills the provider that actually answered.
     response = await router.complete(
-        payload.provider, payload.model, messages, temperature=temp,
+        provider, model, messages, temperature=temp,
         usage={"project_id": project.id, "agent": payload.agent, "workflow_step": payload.workflow_step},
     )
+    provider, model = router.last_provider or provider, router.last_model or model
 
     try:
-        db.add(ChatMessage(project_id=project.id, user_id=user.id, role="assistant", content=response, provider=payload.provider, model=payload.model, agent=payload.agent, workflow_step=payload.workflow_step, thread_id=payload.thread_id))
+        db.add(ChatMessage(project_id=project.id, user_id=user.id, role="assistant", content=response, provider=provider, model=model, agent=payload.agent, workflow_step=payload.workflow_step, thread_id=payload.thread_id))
         db.commit()
     except Exception as e:
         import logging
         logging.getLogger("brandstack").error(f"Failed to save assistant message: {e}", exc_info=True)
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save response: {e}")
-    return ChatResponse(response=response, provider=payload.provider, model=payload.model, agent=payload.agent, workflow_step=payload.workflow_step)
+    return ChatResponse(response=response, provider=provider, model=model, agent=payload.agent, workflow_step=payload.workflow_step)
