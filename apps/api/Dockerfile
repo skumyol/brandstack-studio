@@ -1,23 +1,41 @@
 FROM python:3.12-slim
+COPY --from=ghcr.io/astral-sh/uv:0.6.16 /uv /usr/local/bin/uv
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl build-essential \
+    curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh && ln -s /root/.local/bin/uv /usr/local/bin/uv
+ENV UV_PYTHON_DOWNLOADS=never \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    APP_ENV=production \
+    DATABASE_URL=sqlite:////app/data/brandstack.db \
+    CHECKPOINTER_DB_PATH=/app/data/brandstack_checkpoints.db \
+    UPLOAD_DIR=/app/uploads \
+    HERMES_HOME_ROOT=/app/data/hermes_homes \
+    HERMES_SKILLS_DIR=/app/packages/hermes-skills
 
-WORKDIR /app
+WORKDIR /app/apps/api
 
-COPY pyproject.toml ./
-RUN uv sync --no-dev 2>/dev/null || uv sync
+COPY apps/api/pyproject.toml apps/api/uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project
 
-COPY . .
+COPY apps/api/app ./app
+# Preserve the repository layout used by prompt and schema resource lookups.
+COPY packages/prompts /app/packages/prompts
+COPY packages/schemas /app/packages/schemas
+COPY packages/hermes-skills /app/packages/hermes-skills
 
-RUN mkdir -p uploads
+RUN groupadd --gid 10001 brandstack \
+    && useradd --uid 10001 --gid brandstack --no-create-home brandstack \
+    && mkdir -p /app/data /app/uploads \
+    && chown -R brandstack:brandstack /app/data /app/uploads
+
+USER brandstack
 
 EXPOSE 8765
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8765/health || exit 1
 
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8765"]
+CMD [".venv/bin/python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8765"]

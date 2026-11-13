@@ -118,6 +118,8 @@ def check_sse(c: Client, project_id: int) -> bool:
         return record("sse", False, f"HTTP {resp.status}: {resp.read()[:200]!r}")
     ctype = resp.headers.get("Content-Type", "")
     chunk_times: list[float] = []
+    chunks: list[str] = []
+    full_response = None
     provider = ""
     done_at = None
     failed = ""
@@ -126,26 +128,46 @@ def check_sse(c: Client, project_id: int) -> bool:
         line = raw.decode("utf-8", "replace").rstrip("\r\n")
         if line.startswith("event:"):
             event = line[6:].strip()
-            if event == "chunk":
-                chunk_times.append(time.monotonic() - start)
-            elif event == "done":
-                done_at = time.monotonic() - start
-        elif line.startswith("data:") and event == "metadata":
+        elif line.startswith("data:"):
             try:
-                provider = json.loads(line[5:]).get("provider", "")
+                data = json.loads(line[5:])
             except json.JSONDecodeError:
-                pass
-        elif line.startswith("data:") and "All providers failed" in line:
-            failed = line[5:120]
+                failed = 'invalid event JSON'
+                continue
+            if not isinstance(data, dict):
+                failed = 'invalid event payload'
+                continue
+            if event == 'error':
+                failed = 'terminal error event'
+            elif event == 'metadata':
+                provider = data.get('provider', '')
+            elif event == 'chunk':
+                text = data.get('text')
+                if not isinstance(text, str) or not text:
+                    failed = 'invalid text chunk'
+                elif done_at is not None:
+                    failed = 'text received after completion'
+                else:
+                    chunks.append(text)
+                    chunk_times.append(time.monotonic() - start)
+            elif event == 'done':
+                if done_at is not None:
+                    failed = 'duplicate completion event'
+                done_at = time.monotonic() - start
+                full_response = data.get('full_response')
     problems = []
     if "text/event-stream" not in ctype:
         problems.append(f"Content-Type {ctype!r}")
     if failed:
         problems.append(f"provider error: {failed}")
-    if provider in ("", "mock"):
+    if provider not in {'openrouter', 'deepseek', 'qwen', 'openai', 'anthropic', 'nvidia'}:
         problems.append(f"served by {provider or 'unknown'} provider, not a paid one")
     if done_at is None:
         problems.append("no done event (connection cut or proxy timeout)")
+    elif not isinstance(full_response, str) or not full_response.strip():
+        problems.append('no completed answer in done event')
+    elif full_response != ''.join(chunks):
+        problems.append('completed answer differs from streamed text')
     if len(chunk_times) < 3:
         problems.append(f"only {len(chunk_times)} chunks")
     elif done_at and chunk_times[0] > 0.8 * done_at and done_at > 2:

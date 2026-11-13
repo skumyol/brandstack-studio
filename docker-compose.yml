@@ -1,14 +1,20 @@
 services:
   api:
-    build: ./apps/api
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
     container_name: brandstack-api
     ports:
-      - "9876:8765"
+      - "127.0.0.1:9876:8765"
     env_file:
       - ./apps/api/.env
     environment:
       - CORS_ORIGINS=https://design.skumyol.com,http://localhost:4567
       - OPENROUTER_REFERER=https://design.skumyol.com
+      - APP_ENV=${APP_ENV:-production}
+      - DATABASE_URL=${DATABASE_URL:-sqlite:////app/data/brandstack.db}
+      - CHECKPOINTER_DB_PATH=/app/data/brandstack_checkpoints.db
+      - UPLOAD_DIR=/app/uploads
     volumes:
       - brandstack_data:/app/data
       - brandstack_uploads:/app/uploads

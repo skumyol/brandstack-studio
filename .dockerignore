@@ -1,0 +1,20 @@
+# The API image builds from the repository root to include shared resources.
+# Only its runtime sources and locked dependency inputs enter the build context.
+**
+!apps/
+!apps/api/
+!apps/api/pyproject.toml
+!apps/api/uv.lock
+!apps/api/app/
+!apps/api/app/**
+!packages/
+!packages/prompts/
+!packages/prompts/**
+!packages/schemas/
+!packages/schemas/**
+!packages/hermes-skills/
+!packages/hermes-skills/**
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
