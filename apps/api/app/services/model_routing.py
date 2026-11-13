@@ -7,6 +7,7 @@ based on the step's cognitive category and which provider keys are available.
 from __future__ import annotations
 
 import logging
+import re
 
 log = logging.getLogger("brandstack")
 
@@ -46,16 +47,19 @@ DEFAULT_CATEGORY = "strategy"
 
 MODEL_TIERS: dict[str, dict[str, str]] = {
     "nvidia": {
-        "strong": "mistralai/mistral-large-3-675b-instruct-2512",
-        "economy": "mistralai/mistral-medium-3.5-128b",
+        "strong": "mistralai/mistral-large-4-1t-a52b",
+        "economy": "mistralai/mistral-large-4-1t-a52b",
+        "fast": "mistralai/mistral-large-4-1t-a52b",
     },
     "openrouter": {
         "strong": "deepseek/deepseek-v4-pro-0813",
         "economy": "deepseek/deepseek-v4-pro-0813",
+        "fast": "deepseek/deepseek-v4.1-flash",
     },
     "openai": {
         "strong": "gpt-4.1",
         "economy": "gpt-4.1-mini",
+        "fast": "gpt-4.1-mini",
     },
     "anthropic": {
         "strong": "claude-3-5-sonnet-latest",
@@ -64,10 +68,12 @@ MODEL_TIERS: dict[str, dict[str, str]] = {
     "deepseek": {
         "strong": "deepseek-reasoner",
         "economy": "deepseek-chat",
+        "fast": "deepseek-chat",
     },
     "qwen": {
         "strong": "qwen-max",
         "economy": "qwen-plus",
+        "fast": "qwen-plus",
     },
 }
 
@@ -111,6 +117,14 @@ def provider_priority(category: str, policy: str | None = None) -> list[str]:
     return _with_openrouter_first(base) if policy == "openrouter_first" else list(base)
 
 
+# ── Turn types ───────────────────────────────────────────────────────────────
+# "deliverable": full step output, rewrites, critiques — category tier applies.
+# "quick": simple acknowledgements and automatic self-critique — the "fast"
+#   tier (non-reasoning or low-latency model) keeps time-to-first-text low.
+#   Provider priority is unchanged; only the model within the provider differs.
+TURN_TYPES = ("deliverable", "quick")
+
+
 # ── Tier selection by category ───────────────────────────────────────────────
 
 CATEGORY_TIER: dict[str, str] = {
@@ -133,6 +147,7 @@ def resolve_model(
     available_providers: list[str],
     agent: str = "",
     policy: str | None = None,
+    turn: str = "deliverable",
 ) -> tuple[str, str]:
     """Resolve (provider, model) for a chat request.
 
@@ -149,7 +164,7 @@ def resolve_model(
         return provider, model
 
     category = get_step_category(workflow_step)
-    tier = CATEGORY_TIER.get(category, "strong")
+    tier = "fast" if turn == "quick" else CATEGORY_TIER.get(category, "strong")
 
     # Resolve provider
     if provider == "auto":
@@ -164,7 +179,7 @@ def resolve_model(
     # Resolve model
     if model == "auto":
         tiers = MODEL_TIERS.get(resolved_provider, {})
-        resolved_model = tiers.get(tier, tiers.get("strong", ""))
+        resolved_model = tiers.get(tier) or tiers.get("economy" if tier == "fast" else "strong") or tiers.get("strong", "")
         if not resolved_model:
             # Fallback to PROVIDER_DEFAULT_MODEL
             from app.services.model_router import PROVIDER_DEFAULT_MODEL
@@ -177,3 +192,42 @@ def resolve_model(
         f"→ {resolved_provider}/{resolved_model}"
     )
     return resolved_provider, resolved_model
+
+
+# Only known low-reasoning follow-ups qualify for the fast tier. Length and
+# question syntax do not measure complexity ("Why?", "Any cultural risks?"),
+# especially for languages without spaces. Ambiguous requests keep the step tier.
+_QUICK_PATTERN = re.compile(
+    r"(?:thanks|thank you|ok(?:ay)?|got it|understood|noted|sounds good|"
+    r"(?:ok(?:ay)?[, ]+)?(?:shorter|more concise)(?: please)?|"
+    r"谢谢|謝謝|多謝|好的|收到|明白(?:了)?)",
+    re.IGNORECASE,
+)
+
+
+QUICK_MAX_WORDS = 25
+
+_WORK_REQUEST = re.compile(
+    r'\b(?:draft|write|rewrite|create|develop|produce|generate|revise|deliverable|red[- ]team)\b|'
+    r'(?:撰寫|撰写|重寫|重写|起草|生成|製作|制作|完整方案)', re.IGNORECASE,
+)
+
+
+def is_analytical_question(user_message: str) -> bool:
+    """A question is not a full step deliverable merely because its answer is long."""
+    text = (user_message or '').strip()
+    return bool(text and not _WORK_REQUEST.search(text) and (
+        text.endswith(('?', '？')) or re.match(r'^(?:which|what|why|how|who|where|when)\b|^(?:哪些|哪個|哪个|為什麼|为什么|如何)', text, re.IGNORECASE)
+    ))
+
+
+def classify_turn(user_message: str, has_history: bool = True) -> str:
+    """Use the fast tier only for known simple follow-ups in an ongoing thread.
+
+    Opening messages, questions, analysis, deliverables and unrecognised text keep the workflow
+    step's normal tier. A pinned model is still respected by resolve_model.
+    """
+    text = (user_message or "").strip().rstrip(".!。！")
+    if not has_history or len(text.split()) > QUICK_MAX_WORDS:
+        return "deliverable"
+    return "quick" if _QUICK_PATTERN.fullmatch(text) else "deliverable"

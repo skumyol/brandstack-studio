@@ -2,6 +2,7 @@ from functools import lru_cache
 import os
 import sys
 from pydantic_settings import BaseSettings
+from pydantic import Field
 
 _DEV_SECRET = "dev-only-insecure-secret-change-in-production"
 
@@ -17,8 +18,18 @@ class Settings(BaseSettings):
 
     # Rate limiting
     rate_limit_enabled: bool = True
-    rate_limit_requests: int = 100
+    rate_limit_requests: int = 100  # writes (POST/PUT/PATCH/DELETE) per window
+    rate_limit_read_requests: int = 600  # reads (GET/HEAD) per window; a workspace load is ~25
     rate_limit_window: int = 60  # seconds
+
+    # Web research for the chat `web_search` tool. Checked in order: Tavily,
+    # Brave, then the user's OpenRouter key (web plugin), then DuckDuckGo.
+    tavily_api_key: str = ""
+    brave_search_api_key: str = ""
+    openrouter_search_model: str = "deepseek/deepseek-v4.1-flash"
+    # Image understanding (moodboards, uploaded references). The default chat
+    # model (deepseek-v4-pro) is text-only, so images go to a Qwen multimodal model.
+    openrouter_vision_model: str = "qwen/qwen3.8-flash"
 
     # File uploads
     upload_dir: str = "./uploads"
@@ -27,6 +38,8 @@ class Settings(BaseSettings):
     # LLM provider defaults
     openrouter_referer: str = "http://localhost:4567"
     anthropic_max_tokens: int = 4000
+    auto_critique_timeout_sec: float = 30.0
+    llm_request_timeout_sec: float = Field(default=240.0, gt=0)
     # Auto model routing: "openrouter_first" (default) or "category".
     # See app/services/model_routing.py.
     model_routing_policy: str = "openrouter_first"

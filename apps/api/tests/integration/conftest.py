@@ -38,9 +38,9 @@ from app.services.prompts import WORKFLOW_STEPS
 # Collect available provider keys from env
 _AVAILABLE_PROVIDERS = {}
 for env_var, provider, model in [
-    ("NVIDIA_API_KEY", "nvidia", "mistralai/mistral-medium-3.5-128b"),
-    ("OPENROUTER_API_KEY", "openrouter", "meta-llama/llama-3.3-70b-instruct:free"),
+    ("OPENROUTER_API_KEY", "openrouter", "deepseek/deepseek-v4-pro-0813"),
     ("DEEPSEEK_API_KEY", "deepseek", "deepseek-chat"),
+    ("NVIDIA_API_KEY", "nvidia", "mistralai/mistral-large-4-1t-a52b"),
 ]:
     key = os.environ.get(env_var, "")
     if key:

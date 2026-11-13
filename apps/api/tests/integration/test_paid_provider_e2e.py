@@ -11,9 +11,11 @@ import pytest
 from app.core.security import encrypt_secret
 from app.models import OutputDocument, ProviderKey, UsageRecord
 from app.services.model_router import FALLBACK_CHAIN, ModelRouter
+from app.services.output_validator import looks_like_deliverable
+from app.services.prompts import validate_critique_scores
 from tests.integration.conftest import _AVAILABLE_PROVIDERS, get_first_available_provider
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.skipif(not _AVAILABLE_PROVIDERS, reason='A real provider key is required')]
 
 REAL_PROVIDERS = set(_AVAILABLE_PROVIDERS)
 
@@ -26,6 +28,7 @@ def _usage(db_session, **filters):
 def _assert_sse_completed(body: str):
     assert "event: chunk" in body, body[:500]
     assert "event: done" in body, body[:500]
+    assert 'event: error' not in body, body[:500]
     assert "All providers failed" not in body, body[:500]
 
 
@@ -44,17 +47,36 @@ def test_brainstorm_stream_reaches_provider_and_is_billed(client, auth_headers, 
     assert record.input_tokens > 0 and record.output_tokens > 0
 
 
-def test_content_step_chat_runs_self_critique_and_bills_each_call(client, auth_headers, project_with_brief, db_session):
-    provider, model, _ = get_first_available_provider()
+def test_content_step_chat_runs_self_critique_and_bills_each_call(client, auth_headers, project_with_brief, db_session, tmp_path):
     res = client.post(
         f"/projects/{project_with_brief.id}/chat/stream",
-        json={"message": "Draft two positioning routes in under 120 words.",
-              "provider": provider, "model": model, "agent": "brand_strategist", "workflow_step": "positioning", "thread_id": 0},
+        json={"message": "Draft the full positioning deliverable for this hotel in 220–280 words. Use Markdown headings for two distinct routes, audience tension, evidence/assumptions, recommendation and next steps. Ground both routes in the brief rather than generic luxury claims.",
+              "provider": 'auto', "model": 'auto', "agent": "brand_strategist", "workflow_step": "positioning", "thread_id": 0},
         headers=auth_headers,
     )
+    (tmp_path / 'positioning-stream.sse').write_text(res.text, encoding='utf-8')
     assert res.status_code == 200, res.text[:500]
     _assert_sse_completed(res.text)
-    assert "event: critique" in res.text, "positioning is a content step and must be self-critiqued"
+    import json
+    event = ''
+    draft = []
+    reviews = []
+    initial_draft = True
+    for line in res.text.splitlines():
+        if line.startswith('event: '):
+            event = line[7:]
+        elif line.startswith('data: '):
+            data = json.loads(line[6:])
+            if event == 'chunk' and initial_draft:
+                draft.append(data['text'])
+            elif event == 'critique':
+                reviews.append(data)
+        if event == 'regenerate':
+            initial_draft = False
+    assert looks_like_deliverable(''.join(draft), 'positioning'), 'The live gate must exercise a full deliverable, not a conversational reply'
+    assert reviews, "A full positioning deliverable must reach automatic review"
+    assert reviews[0].get('status') == 'complete', reviews[0]
+    assert not validate_critique_scores(reviews[0]['scores']), reviews[0]
     records = _usage(db_session, project_id=project_with_brief.id)
     steps = [r.workflow_step for r in records]
     assert "positioning" in steps and "critique" in steps, steps

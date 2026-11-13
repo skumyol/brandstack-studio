@@ -23,6 +23,7 @@ class FakeClient:
     """httpx.AsyncClient stand-in: the URL decides which provider fails."""
     failing_hosts: set[str] = set()
     calls: list[str] = []
+    requests: list[tuple[str, dict]] = []
 
     def __init__(self, *args, **kwargs):
         pass
@@ -35,6 +36,7 @@ class FakeClient:
 
     async def post(self, url, headers=None, json=None):
         FakeClient.calls.append(url)
+        FakeClient.requests.append((url, json))
         if any(host in url for host in FakeClient.failing_hosts):
             return FakeResponse(503, {"error": "unavailable"})
         message = {"content": "A considered positioning route."}
@@ -60,6 +62,7 @@ def user_with_keys(db_session):
 def fake_http(monkeypatch):
     FakeClient.failing_hosts = set()
     FakeClient.calls = []
+    FakeClient.requests = []
     monkeypatch.setattr(mr.httpx, "AsyncClient", FakeClient)
 
 
@@ -74,6 +77,17 @@ async def test_complete_bills_the_requested_provider_with_context(db_session, us
     assert record.input_tokens > 0 and record.output_tokens > 0
 
 
+async def test_automatic_review_controls_do_not_leak_to_other_providers(db_session, user_with_keys):
+    router = ModelRouter(db_session, user_with_keys)
+    messages = [{'role': 'user', 'content': 'Score the draft.'}]
+    await router.complete('openrouter', 'pinned-model', messages, max_tokens=1600, reasoning_effort='low')
+    await router.complete('nvidia', 'pinned-model', messages, max_tokens=1600, reasoning_effort='low')
+    first, second = [body for _, body in FakeClient.requests]
+    assert first['model'] == second['model'] == 'pinned-model'
+    assert first['reasoning'] == {'effort': 'low'} and first['max_tokens'] == 1600
+    assert 'reasoning' not in second and second['max_tokens'] == 1600
+
+
 async def test_complete_bills_the_fallback_provider_that_answered(db_session, user_with_keys):
     FakeClient.failing_hosts = {"openrouter.ai"}
     router = ModelRouter(db_session, user_with_keys)
@@ -86,8 +100,8 @@ async def test_complete_bills_the_fallback_provider_that_answered(db_session, us
 
 async def test_failed_complete_is_not_billed(db_session, user_with_keys):
     FakeClient.failing_hosts = {"openrouter.ai", "nvidia.com"}
-    text = await ModelRouter(db_session, user_with_keys).complete("openrouter", "m", [{"role": "user", "content": "Hello"}])
-    assert text.startswith("All providers failed")
+    with pytest.raises(mr.ProviderUnavailableError):
+        await ModelRouter(db_session, user_with_keys).complete("openrouter", "m", [{"role": "user", "content": "Hello"}])
     assert db_session.query(UsageRecord).count() == 0
 
 

@@ -13,8 +13,17 @@ from dataclasses import dataclass, field
 
 BANNED_WORDS = [
     "sanctuary", "oasis", "hidden gem", "timeless elegance",
-    "seamless journey", "immersive experience",
+    "seamless journey", "immersive experience", "world-class", "unparalleled",
 ]
+
+# Steps whose replies are always checked when they look like a deliverable
+VALIDATED_STEPS = {
+    "audience", "brand_opportunity", "positioning", "brand_story", "pillars",
+    "naming", "experience_blueprint", "design_sensory_cues",
+    "visual_identity_brief", "deck_outline", "client_email", "critique",
+}
+
+DELIVERABLE_MIN_CHARS = 600
 
 # Steps that generate substantive content (not just processing/review)
 CONTENT_GENERATING_STEPS = {
@@ -22,6 +31,28 @@ CONTENT_GENERATING_STEPS = {
     "pillars", "naming", "experience_blueprint", "design_sensory_cues",
     "visual_identity_brief", "deck_outline",
 }
+
+
+def looks_like_deliverable(content: str, workflow_step: str = "") -> bool:
+    """Heuristic: is this reply a full step deliverable rather than a quick answer?
+
+    Conversational replies ("Route B is stronger because…") should not be
+    scored, validated, or regenerated against the full deliverable format.
+    """
+    text = (content or "").strip()
+    if not text:
+        return False
+    if workflow_step == "client_email":
+        return bool(re.search(r"^\s*\**subject\**\s*:", text, re.IGNORECASE | re.MULTILINE))
+    if len(text) < DELIVERABLE_MIN_CHARS:
+        return False
+    has_heading = bool(re.search(r"^#{1,3}\s", text, re.MULTILINE))
+    has_table = bool(re.search(r"^\s*\|.+\|\s*$", text, re.MULTILINE))
+    return has_heading or has_table
+
+
+def should_validate(workflow_step: str, content: str) -> bool:
+    return workflow_step in VALIDATED_STEPS and looks_like_deliverable(content, workflow_step)
 
 
 @dataclass
@@ -109,29 +140,33 @@ def _check_positioning_output(content: str) -> tuple[list[str], list[str]]:
 
 
 def _check_deck_outline(content: str) -> tuple[list[str], list[str]]:
-    """Deck outline should be valid JSON matching the deck schema."""
+    """Deck outline: either a slide-by-slide Markdown table or deck-schema JSON."""
     errors = []
     missing = []
 
-    # Try to extract JSON from content
     cleaned = content.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
 
-    try:
-        deck = json.loads(cleaned)
-    except json.JSONDecodeError:
-        errors.append("Deck outline is not valid JSON")
+    if cleaned.startswith("{"):
+        try:
+            deck = json.loads(cleaned)
+        except json.JSONDecodeError:
+            errors.append("Deck outline JSON is not valid")
+            return errors, missing
+        from app.services.deck import validate_deck
+        errors.extend(validate_deck(deck))
+        if not deck.get("slides"):
+            missing.append("At least one slide in the deck")
         return errors, missing
 
-    # Use existing deck validator
-    from app.services.deck import validate_deck
-    deck_errors = validate_deck(deck)
-    errors.extend(deck_errors)
-
-    if not deck.get("slides"):
-        missing.append("At least one slide in the deck")
-
+    # Markdown deliverable: count table body rows (exclude header + separator)
+    table_rows = [
+        line for line in content.splitlines()
+        if re.match(r"^\s*\|.+\|\s*$", line) and not re.match(r"^\s*\|[\s:|-]+\|\s*$", line)
+    ]
+    if len(table_rows) - 1 < 3:
+        missing.append("Slide-by-slide structure (at least 3 slides)")
     return errors, missing
 
 
@@ -174,7 +209,11 @@ def validate_output(workflow_step: str, content: str, project_type: str = "hotel
     result = ValidationResult(valid=True)
 
     # General checks for all content
-    structure_errors = _check_markdown_structure(content)
+    # Emails are plain prose by design; every other deliverable needs headings.
+    if workflow_step == "client_email":
+        structure_errors = [] if (content or "").strip() else ["Content is empty"]
+    else:
+        structure_errors = _check_markdown_structure(content)
     result.errors.extend(structure_errors)
 
     banned = _check_banned_words(content)
@@ -208,4 +247,19 @@ def validate_output(workflow_step: str, content: str, project_type: str = "hotel
     # Determine validity
     result.valid = len(result.errors) == 0
 
+    return result
+
+
+def validate_reply(workflow_step: str, content: str, project_type: str = "hotel", *, user_message: str = "") -> ValidationResult:
+    """Validate a chat reply proportionally to what it is.
+
+    Full deliverables get the step's structural checks; conversational replies
+    only get the banned-language check, so a short answer is never flagged for
+    "missing sections" it was never meant to have.
+    """
+    from app.services.model_routing import is_analytical_question
+    if not is_analytical_question(user_message) and should_validate(workflow_step, content):
+        return validate_output(workflow_step, content, project_type)
+    result = ValidationResult(valid=True)
+    result.warnings.extend(_check_banned_words(content or ""))
     return result

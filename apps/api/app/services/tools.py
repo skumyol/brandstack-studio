@@ -141,7 +141,7 @@ async def execute_tool(
 
     try:
         if name == "web_search":
-            return await _web_search(args.get("query", ""), args.get("max_results", 5))
+            return await _web_search(args.get("query", ""), args.get("max_results", 5), model_router=model_router)
         elif name == "cross_project_search":
             return await _cross_project_search(db, user, args.get("query", ""))
         elif name == "file_read":
@@ -155,44 +155,141 @@ async def execute_tool(
     return "Tool returned no result."
 
 
-async def _web_search(query: str, max_results: int = 5) -> str:
-    """Search the web using DuckDuckGo's HTML endpoint (no API key needed)."""
-    if not query.strip():
-        return "Error: empty search query"
-
-    max_results = min(max_results, 10)
-    results = []
-
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(
-                "https://html.duckduckgo.com/html/",
-                params={"q": query},
-                headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
-            )
-            if resp.status_code != 200:
-                return f"Web search failed (status {resp.status_code})"
-
-            text = resp.text
-            # Parse result snippets from DuckDuckGo HTML
-            snippets = re.findall(r'class="result__snippet">(.*?)</a>', text, re.DOTALL)
-            titles = re.findall(r'class="result__a"[^>]*>(.*?)</a>', text, re.DOTALL)
-            hrefs = re.findall(r'class="result__url"[^>]*href="(.*?)"', text)
-
-            for i in range(min(len(snippets), max_results)):
-                title = re.sub(r"<[^>]+>", "", titles[i]) if i < len(titles) else ""
-                snippet = re.sub(r"<[^>]+>", "", snippets[i]).strip()
-                results.append(f"**{title}**\n{snippet}")
-
-    except httpx.TimeoutException:
-        return "Web search timed out. Try a more specific query."
-    except Exception as e:
-        return f"Web search error: {e}"
-
+def _format_results(query: str, results: list[dict], source: str) -> str:
     if not results:
         return f"No results found for '{query}'."
+    lines = [f"Web search results for '{query}' (via {source}):"]
+    for r in results:
+        title = (r.get("title") or "").strip() or r.get("url", "")
+        lines.append(f"**{title}**\n{(r.get('snippet') or '').strip()}\nSource: {r.get('url', '')}")
+    return "\n\n---\n\n".join(lines)
 
-    return f"Web search results for '{query}':\n\n" + "\n\n---\n\n".join(results)
+
+async def _search_tavily(query: str, max_results: int, api_key: str) -> list[dict]:
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.post(
+            "https://api.tavily.com/search",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={"query": query, "max_results": max_results, "search_depth": "basic"},
+        )
+        resp.raise_for_status()
+        return [{"title": r.get("title"), "url": r.get("url"), "snippet": r.get("content")}
+                for r in resp.json().get("results", [])][:max_results]
+
+
+async def _search_brave(query: str, max_results: int, api_key: str) -> list[dict]:
+    async with httpx.AsyncClient(timeout=20) as client:
+        resp = await client.get(
+            "https://api.search.brave.com/res/v1/web/search",
+            headers={"X-Subscription-Token": api_key, "Accept": "application/json"},
+            params={"q": query, "count": max_results},
+        )
+        resp.raise_for_status()
+        return [{"title": r.get("title"), "url": r.get("url"), "snippet": re.sub(r"<[^>]+>", "", r.get("description", ""))}
+                for r in resp.json().get("web", {}).get("results", [])][:max_results]
+
+
+async def _search_openrouter(query: str, max_results: int, api_key: str, model: str) -> list[dict]:
+    """OpenRouter's web plugin: a fast model answers with live results and url_citation annotations."""
+    from app.core.config import get_settings
+    settings = get_settings()
+    async with httpx.AsyncClient(timeout=60) as client:
+        resp = await client.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}", "HTTP-Referer": settings.openrouter_referer, "X-Title": "BrandStack Studio"},
+            json={
+                "model": model,
+                "plugins": [{"id": "web", "max_results": max_results}],
+                "messages": [{"role": "user", "content": (
+                    f"Search the web for: {query}\n\nReturn up to {max_results} of the most relevant findings as a "
+                    "bulleted list. Each bullet: a factual 1–2 sentence summary followed by the source URL. "
+                    "No commentary, no recommendations."
+                )}],
+            },
+        )
+        resp.raise_for_status()
+        message = (resp.json().get("choices") or [{}])[0].get("message", {})
+    results = []
+    for ann in message.get("annotations") or []:
+        cite = ann.get("url_citation") or {}
+        if cite.get("url"):
+            results.append({"title": cite.get("title"), "url": cite.get("url"), "snippet": cite.get("content", "")[:400]})
+    summary = (message.get("content") or "").strip()
+    if summary:
+        results.insert(0, {"title": "Summary of findings", "url": "", "snippet": summary[:3000]})
+    return results[: max_results + 1]
+
+
+async def _search_duckduckgo(query: str, max_results: int) -> list[dict]:
+    async with httpx.AsyncClient(timeout=15) as client:
+        resp = await client.get(
+            "https://html.duckduckgo.com/html/",
+            params={"q": query},
+            headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"DuckDuckGo returned status {resp.status_code}")
+        text = resp.text
+    snippets = re.findall(r'class="result__snippet">(.*?)</a>', text, re.DOTALL)
+    titles = re.findall(r'class="result__a"[^>]*>(.*?)</a>', text, re.DOTALL)
+    hrefs = re.findall(r'class="result__url"[^>]*href="(.*?)"', text)
+    return [{
+        "title": re.sub(r"<[^>]+>", "", titles[i]) if i < len(titles) else "",
+        "url": hrefs[i] if i < len(hrefs) else "",
+        "snippet": re.sub(r"<[^>]+>", "", snippets[i]),
+    } for i in range(min(len(snippets), max_results))]
+
+
+async def _web_search(query: str, max_results: int = 5, model_router=None) -> str:
+    """Search the web through the first configured provider that works.
+
+    Order: Tavily (TAVILY_API_KEY) → Brave (BRAVE_SEARCH_API_KEY) → OpenRouter
+    web plugin (the user's OpenRouter key) → DuckDuckGo HTML (often blocks
+    automated requests). Results always carry source URLs for citation.
+    """
+    if not query.strip():
+        return "Error: empty search query"
+    from app.core.config import get_settings
+    settings = get_settings()
+    max_results = max(1, min(int(max_results or 5), 10))
+
+    attempts: list[tuple[str, Any]] = []
+    if settings.tavily_api_key:
+        attempts.append(("Tavily", lambda: _search_tavily(query, max_results, settings.tavily_api_key)))
+    if settings.brave_search_api_key:
+        attempts.append(("Brave Search", lambda: _search_brave(query, max_results, settings.brave_search_api_key)))
+    if model_router is not None:
+        try:
+            or_key = model_router._get_all_keys().get("openrouter")
+        except Exception:
+            or_key = None
+        if or_key:
+            attempts.append(("OpenRouter web search", lambda: _search_openrouter(query, max_results, or_key, settings.openrouter_search_model)))
+    attempts.append(("DuckDuckGo", lambda: _search_duckduckgo(query, max_results)))
+
+    failures = []
+    for source, run in attempts:
+        try:
+            results = await run()
+            if results:
+                formatted = _format_results(query, results, source)
+                if source == "OpenRouter web search":
+                    try:  # bill the search call like any other model call
+                        model_router.record_llm_usage("openrouter", settings.openrouter_search_model,
+                                                      [{"role": "user", "content": query}], formatted,
+                                                      agent="web_search", workflow_step="research")
+                    except Exception as e:
+                        log.warning(f"web_search usage recording failed: {e}")
+                return formatted
+            failures.append(f"{source}: no results")
+        except Exception as e:
+            log.warning(f"web_search via {source} failed: {e}")
+            failures.append(f"{source}: {str(e)[:120]}")
+    return (
+        f"Web search is unavailable right now ({'; '.join(failures)}). "
+        "Do not invent findings; tell the strategist which facts need checking. "
+        "An admin can enable reliable search by setting TAVILY_API_KEY or BRAVE_SEARCH_API_KEY."
+    )
 
 
 async def _cross_project_search(db: Session, user: User, query: str) -> str:
@@ -232,6 +329,25 @@ def _file_read(db: Session, project_id: int, document_id: int | None, document_t
     return f"Output: {doc.title} ({doc.output_type}, status: {doc.status})\n\n{doc.content_markdown[:5000]}"
 
 
+def vision_model_for(provider: str, model: str, model_router=None) -> tuple[str, str]:
+    """Pick a model that can actually read images.
+
+    OpenRouter Auto uses Qwen for images when the text model cannot see them.
+    Preserve a selected image-capable model, including those in the live model
+    picker catalogue. Explicit choices on other providers remain unchanged.
+    """
+    from app.core.config import get_settings
+    if provider != 'openrouter':
+        return provider, model
+    from app.services.openrouter_models import cached_image_support
+    from app.services.models import SUPPORTED_MODELS
+    capability = cached_image_support(model)
+    known_vision_model = any(item.provider == provider and item.model == model and 'vision' in item.good_for for item in SUPPORTED_MODELS)
+    if capability is True or (capability is None and known_vision_model):
+        return provider, model
+    return 'openrouter', get_settings().openrouter_vision_model
+
+
 async def _vision_analyze(
     image_url: str,
     question: str,
@@ -257,8 +373,54 @@ async def _vision_analyze(
         }
     ]
 
+    provider, model = vision_model_for(provider, model, model_router)
     try:
         result = await model_router.complete(provider, model, messages, temperature=0.3)
         return f"Vision analysis:\n\n{result}"
     except Exception as e:
         return f"Vision analysis failed: {e}"
+
+
+# ─── Tool gating for chat ────────────────────────────────────────
+
+_RESEARCH_PATTERN = re.compile(
+    r"\b(research|search|look\s*up|lookup|google|find\s+(out|info|information|examples|data)|"
+    r"latest|recent|current|news|web|online|internet|source[sd]?|cite|citation|statistic|stats|"
+    r"data\s+on|market\s+data|benchmark|competitor[s']*\s+(info|data|research|websites?)|"
+    r"other\s+projects?|past\s+projects?|previous\s+projects?|similar\s+projects?|"
+    r"attached|attachment|uploaded|this\s+(file|pdf|image|document))\b",
+    re.IGNORECASE,
+)
+
+
+def wants_tools(user_message: str) -> bool:
+    """Should this chat turn offer tools?
+
+    A tool-enabled completion is non-streaming, so offering tools on every turn
+    makes full deliverables arrive as one block after minutes. Only offer them
+    when the strategist asks for research, past-project knowledge, or file analysis.
+    """
+    return bool(_RESEARCH_PATTERN.search(user_message or ""))
+
+
+def with_tool_results(messages: list[dict], tool_results: list[dict], max_chars: int = 4000) -> list[dict]:
+    """Fold tool results into the final user turn as plain text.
+
+    Provider-agnostic: avoids sending role=tool messages to a streaming call
+    that has no tool definitions.
+    """
+    blocks = []
+    for item in tool_results:
+        args = ", ".join(f"{k}={v}" for k, v in (item.get("args") or {}).items())
+        blocks.append(f"### {item['tool']}({args})\n{str(item.get('result', ''))[:max_chars]}")
+    note = (
+        "\n\n---\nResearch gathered for this request (use what is relevant; say plainly if it was "
+        "unavailable or inconclusive, and never present it as more certain than it is):\n\n"
+        + "\n\n".join(blocks)
+    )
+    updated = [dict(m) for m in messages]
+    for m in reversed(updated):
+        if m.get("role") == "user":
+            m["content"] = (m.get("content") or "") + note
+            break
+    return updated

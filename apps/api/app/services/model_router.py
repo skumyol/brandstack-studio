@@ -1,9 +1,11 @@
 import asyncio
+import codecs
 import json
 import os
 import logging
+from functools import wraps
 import httpx
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Callable
 from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.security import decrypt_secret
@@ -25,14 +27,36 @@ PROVIDER_URLS = {
 }
 
 # Fallback chain: if primary provider fails, try these in order
-FALLBACK_CHAIN = ["nvidia", "openrouter", "deepseek"]
+FALLBACK_CHAIN = ["openrouter", "deepseek", "nvidia"]
 
 # Default model for each provider (used when falling back)
 PROVIDER_DEFAULT_MODEL = {
-    "nvidia": "mistralai/mistral-medium-3.5-128b",
+    "nvidia": "mistralai/mistral-large-4-1t-a52b",
     "openrouter": "deepseek/deepseek-v4-pro-0813",
     "deepseek": "deepseek-chat",
 }
+
+
+def _has_image_input(messages: list[dict]) -> bool:
+    return any(
+        part.get('type') in {'image_url', 'image', 'input_image'}
+        for message in messages
+        if isinstance(message.get('content'), list)
+        for part in message['content']
+        if isinstance(part, dict)
+    )
+
+
+def _fallback_model(provider: str, *, image_input: bool) -> str | None:
+    """Keep input capabilities when changing providers, including tool calls."""
+    if not image_input:
+        return PROVIDER_DEFAULT_MODEL.get(provider)
+    if provider == 'openrouter':
+        return get_settings().openrouter_vision_model
+    if provider == 'nvidia':
+        from app.services.model_routing import MODEL_TIERS
+        return MODEL_TIERS['nvidia']['strong']
+    return None
 
 
 class RateLimitError(Exception):
@@ -46,6 +70,44 @@ class RateLimitError(Exception):
 class ProviderError(Exception):
     """Raised when a provider fails permanently (all retries exhausted)."""
     pass
+
+
+class ProviderUnavailableError(ProviderError):
+    """Public, transport-safe error after no provider could deliver an answer."""
+    status_code = 502
+
+    def __init__(self, message: str = 'The AI service could not complete this response. Please retry or check the provider connection in Settings.', *, status_code: int = 502):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class PartialStreamError(ProviderUnavailableError):
+    """Text is already visible, so automatic retries would corrupt the answer."""
+    def __init__(self, message: str = 'The AI connection ended before the answer was complete. Please retry this message.'):
+        super().__init__(message)
+
+
+def _bounded_completion(call):
+    @wraps(call)
+    async def bounded(*args, **kwargs):
+        try:
+            async with asyncio.timeout(get_settings().llm_request_timeout_sec):
+                return await call(*args, **kwargs)
+        except TimeoutError as exc:
+            raise ProviderUnavailableError('The AI request timed out. Please retry this message.') from exc
+    return bounded
+
+
+def _bounded_stream(call):
+    @wraps(call)
+    async def bounded(*args, **kwargs):
+        try:
+            async with asyncio.timeout(get_settings().llm_request_timeout_sec):
+                async for chunk in call(*args, **kwargs):
+                    yield chunk
+        except TimeoutError as exc:
+            raise ProviderUnavailableError('The AI request timed out. Please retry this message.') from exc
+    return bounded
 
 
 class ModelRouter:
@@ -91,7 +153,8 @@ class ModelRouter:
         ).all()
         return {row.provider: decrypt_secret(row.encrypted_api_key) for row in rows}
 
-    async def complete(self, provider: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None, usage: dict | None = None) -> str:
+    @_bounded_completion
+    async def complete(self, provider: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None, usage: dict | None = None, max_tokens: int | None = None, reasoning_effort: str | None = None) -> str:
         """Non-streaming completion. Uses a single HTTP request (stream=False) for speed.
 
         Successful real-provider calls are billed to the provider that actually
@@ -114,7 +177,9 @@ class ModelRouter:
             api_key = all_keys.get(prov)
             if not api_key:
                 continue
-            prov_model = model if prov == provider else PROVIDER_DEFAULT_MODEL.get(prov, model)
+            prov_model = model if prov == provider else _fallback_model(prov, image_input=_has_image_input(messages))
+            if prov_model is None:
+                continue
             log.info(f"Trying provider {prov}/{prov_model} (attempt {prov_idx + 1}/{len(providers_to_try)})")
 
             if prov == "anthropic":
@@ -143,6 +208,12 @@ class ModelRouter:
                 headers["X-Title"] = "BrandStack Studio"
 
             body: dict = {"model": prov_model, "messages": messages, "temperature": temperature, "stream": False}
+            if max_tokens is not None:
+                body['max_tokens'] = max_tokens
+            # OpenRouter normalizes reasoning controls; do not forward its
+            # vendor-specific object to a different provider during fallback.
+            if reasoning_effort is not None and prov == 'openrouter':
+                body['reasoning'] = {'effort': reasoning_effort}
             if response_format:
                 body["response_format"] = response_format
 
@@ -162,7 +233,7 @@ class ModelRouter:
                         last_error_msg = "No choices in response"
                         continue
                     content = choices[0].get("message", {}).get("content", "") or ""
-                    if content:
+                    if content and content.strip():
                         self._served_by(prov, prov_model)
                         self._bill(messages, content, usage)
                         return content
@@ -171,15 +242,16 @@ class ModelRouter:
                 last_error_msg = str(e)
                 log.warning(f"Provider {prov} rate limited: {e}")
                 continue
-            except (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError) as e:
+            except (httpx.TransportError, ValueError) as e:
                 last_error_msg = str(e)
                 log.warning(f"Provider {prov} connection error: {e}")
                 continue
 
         if last_error_msg:
-            return f"All providers failed. Last error: {last_error_msg}"
-        return "No available providers with API keys. Add a key in Settings or use mock mode."
+            raise ProviderUnavailableError()
+        raise ProviderUnavailableError('No available AI provider is connected. Add a provider key in Settings or choose preview mode.', status_code=503)
 
+    @_bounded_completion
     async def complete_with_tools(
         self,
         provider: str,
@@ -277,7 +349,12 @@ class ModelRouter:
         from app.services.usage import record_usage, _count_tokens
         if self.last_provider and provider not in ("hermes",):
             provider, model = self.last_provider, self.last_model or model
-        input_tokens = sum(_count_tokens(m.get("content", "")) for m in messages)
+        def _text(content) -> str:
+            # Multimodal messages carry a list of parts; count the text parts.
+            if isinstance(content, list):
+                return " ".join(part.get("text", "") for part in content if isinstance(part, dict))
+            return content or ""
+        input_tokens = sum(_count_tokens(_text(m.get("content", ""))) for m in messages)
         output_tokens = _count_tokens(response_text)
         record_usage(
             self.db, self.user.id, project_id,
@@ -319,7 +396,8 @@ class ModelRouter:
             data = resp.json()
             return data.get("data", [{}])[0].get("embedding", [])
 
-    async def stream_multimodal(self, provider: str, model: str, messages: list[dict], attachments: list[dict], *, temperature: float = 0.4) -> AsyncGenerator[str, None]:
+    @_bounded_stream
+    async def stream_multimodal(self, provider: str, model: str, messages: list[dict], attachments: list[dict], *, temperature: float = 0.4, on_provider: Callable[[str, str], None] | None = None) -> AsyncGenerator[str, None]:
         """Streaming completion with multimodal attachments (images/PDFs as base64).
         Builds OpenAI-compatible content arrays with image_url parts."""
         if provider == "mock":
@@ -340,17 +418,18 @@ class ModelRouter:
             if not api_key:
                 continue
 
-            prov_model = model if prov == provider else PROVIDER_DEFAULT_MODEL.get(prov, model)
+            prov_model = model if prov == provider else _fallback_model(
+                prov, image_input=bool(attachments) or _has_image_input(messages),
+            )
+            if prov_model is None:
+                continue
             log.info(f"Trying multimodal provider {prov}/{prov_model} (attempt {prov_idx + 1}/{len(providers_to_try)})")
-
-            self._served_by(prov, prov_model)
-            if prov_idx > 0:
-                yield f"\n\n--- Falling back to {prov} / {prov_model} ---\n\n"
 
             # Build multimodal messages: convert last user message to content array
             mm_messages = []
-            for msg in messages:
-                if msg["role"] == "user" and attachments:
+            last_user = next((index for index in range(len(messages)-1, -1, -1) if messages[index]['role'] == 'user'), -1)
+            for index, msg in enumerate(messages):
+                if index == last_user and attachments:
                     content_parts = []
                     # Images/files first, then text (NVIDIA VLM expects this order)
                     for att in attachments:
@@ -366,28 +445,41 @@ class ModelRouter:
                 else:
                     mm_messages.append(msg)
 
+            started = False
             try:
                 if prov in PROVIDER_URLS:
-                    async for chunk in self._retry_stream(PROVIDER_URLS[prov], api_key, prov_model, mm_messages, temperature=temperature):
-                        yield chunk
-                    return
+                    stream = self._retry_stream(PROVIDER_URLS[prov], api_key, prov_model, mm_messages, temperature=temperature)
                 elif prov == "anthropic":
-                    async for chunk in self._retry_anthropic_stream(api_key, prov_model, mm_messages, temperature=temperature):
-                        yield chunk
-                    return
+                    stream = self._retry_anthropic_stream(api_key, prov_model, mm_messages, temperature=temperature)
                 else:
                     continue
+                async for chunk in stream:
+                    if not chunk:
+                        continue
+                    if not started:
+                        self._served_by(prov, prov_model)
+                        if on_provider and (prov, prov_model) != (provider, model):
+                            on_provider(prov, prov_model)
+                        started = True
+                    yield chunk
+                if not started:
+                    raise ProviderError('Empty response from image provider')
+                return
             except ProviderError as e:
+                if isinstance(e, PartialStreamError):
+                    raise
+                if started:
+                    raise PartialStreamError() from e
                 last_error_msg = str(e)
                 log.warning(f"Multimodal provider {prov} failed: {e}")
                 continue
 
         if last_error_msg:
-            yield f"All providers failed. Last error: {last_error_msg}"
-        else:
-            yield f"No available providers with API keys. Add a key in Settings or use mock mode."
+            raise ProviderUnavailableError()
+        raise ProviderUnavailableError('No available image provider is connected. Add a provider key in Settings or choose preview mode.', status_code=503)
 
-    async def stream(self, provider: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None) -> AsyncGenerator[str, None]:
+    @_bounded_stream
+    async def stream(self, provider: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None, on_reasoning: Callable[[str], None] | None = None, on_provider: Callable[[str, str], None] | None = None) -> AsyncGenerator[str, None]:
         """Streaming completion with rotating retry across providers."""
         if provider == "mock":
             self._served_by("mock", model)
@@ -409,45 +501,59 @@ class ModelRouter:
             if not api_key:
                 continue
 
-            prov_model = model if prov == provider else PROVIDER_DEFAULT_MODEL.get(prov, model)
+            prov_model = model if prov == provider else _fallback_model(prov, image_input=_has_image_input(messages))
+            if prov_model is None:
+                continue
             log.info(f"Trying provider {prov}/{prov_model} (attempt {prov_idx + 1}/{len(providers_to_try)})")
 
-            self._served_by(prov, prov_model)
-            if prov_idx > 0:
-                yield f"\n\n--- Falling back to {prov} / {prov_model} ---\n\n"
-
+            started = False
             try:
                 if prov == "anthropic":
-                    async for chunk in self._retry_anthropic_stream(api_key, prov_model, messages, temperature=temperature, response_format=response_format):
-                        yield chunk
-                    return
+                    stream = self._retry_anthropic_stream(api_key, prov_model, messages, temperature=temperature, response_format=response_format)
                 elif prov in PROVIDER_URLS:
-                    async for chunk in self._retry_stream(PROVIDER_URLS[prov], api_key, prov_model, messages, temperature=temperature, response_format=response_format):
-                        yield chunk
-                    return
+                    stream = self._retry_stream(PROVIDER_URLS[prov], api_key, prov_model, messages, temperature=temperature, response_format=response_format, on_reasoning=on_reasoning)
                 else:
                     continue
+                async for chunk in stream:
+                    if not chunk:
+                        continue
+                    if not started:
+                        self._served_by(prov, prov_model)
+                        if on_provider and (prov, prov_model) != (provider, model):
+                            on_provider(prov, prov_model)
+                        started = True
+                    yield chunk
+                if not started:
+                    raise ProviderError('Empty response from provider')
+                return
             except ProviderError as e:
+                if isinstance(e, PartialStreamError):
+                    raise
+                if started:
+                    raise PartialStreamError() from e
                 last_error_msg = str(e)
                 log.warning(f"Provider {prov} failed: {e}")
                 continue
 
         if last_error_msg:
-            yield f"All providers failed. Last error: {last_error_msg}"
-        else:
-            yield f"No available providers with API keys. Add a key in Settings or use mock mode."
+            raise ProviderUnavailableError()
+        raise ProviderUnavailableError('No available AI provider is connected. Add a provider key in Settings or choose preview mode.', status_code=503)
 
-    async def _retry_stream(self, url: str, api_key: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None) -> AsyncGenerator[str, None]:
+    async def _retry_stream(self, url: str, api_key: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None, on_reasoning: Callable[[str], None] | None = None) -> AsyncGenerator[str, None]:
         """OpenAI-compatible stream with retry on connection errors and 429 rate limits.
         Raises ProviderError if all retries exhausted (for rotating retry)."""
         last_error = None
         rate_limit_count = 0
         for attempt in range(MAX_RETRIES):
+            emitted = False
             try:
-                async for chunk in self._openai_compatible_stream(url, api_key, model, messages, temperature=temperature, response_format=response_format):
+                async for chunk in self._openai_compatible_stream(url, api_key, model, messages, temperature=temperature, response_format=response_format, on_reasoning=on_reasoning):
+                    emitted = emitted or bool(chunk)
                     yield chunk
                 return
-            except (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError) as e:
+            except httpx.TransportError as e:
+                if emitted:
+                    raise PartialStreamError() from e
                 last_error = e
                 if attempt < MAX_RETRIES - 1:
                     await asyncio.sleep(INITIAL_BACKOFF * (2 ** attempt))
@@ -484,11 +590,15 @@ class ModelRouter:
         last_error = None
         rate_limit_count = 0
         for attempt in range(MAX_RETRIES):
+            emitted = False
             try:
                 async for chunk in self._anthropic_stream(api_key, model, messages, temperature=temperature, response_format=response_format):
+                    emitted = emitted or bool(chunk)
                     yield chunk
                 return
-            except (httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError) as e:
+            except httpx.TransportError as e:
+                if emitted:
+                    raise PartialStreamError() from e
                 last_error = e
                 if attempt < MAX_RETRIES - 1:
                     await asyncio.sleep(INITIAL_BACKOFF * (2 ** attempt))
@@ -556,7 +666,7 @@ Use this as an example of structure. Connect your preferred provider to explore 
             if i % 5 == 0:
                 await asyncio.sleep(0.05)
 
-    async def _openai_compatible_stream(self, url: str, api_key: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None) -> AsyncGenerator[str, None]:
+    async def _openai_compatible_stream(self, url: str, api_key: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None, on_reasoning: Callable[[str], None] | None = None) -> AsyncGenerator[str, None]:
         """Streaming for OpenAI-compatible APIs (OpenAI, DeepSeek, Qwen, OpenRouter)."""
         headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
         if "openrouter.ai" in url:
@@ -581,8 +691,9 @@ Use this as an example of structure. Connect your preferred provider to explore 
                     resp_body = await response.aread()
                     raise ProviderError(f"API error {response.status_code}: {resp_body.decode()[:500]}")
                 buffer = ""
+                decoder = codecs.getincrementaldecoder('utf-8')()
                 async for chunk in response.aiter_bytes():
-                    buffer += chunk.decode()
+                    buffer += decoder.decode(chunk)
                     while "\n" in buffer:
                         line, buffer = buffer.split("\n", 1)
                         line = line.strip()
@@ -593,15 +704,29 @@ Use this as an example of structure. Connect your preferred provider to explore 
                             return
                         try:
                             parsed = json.loads(data)
+                            if parsed.get('error'):
+                                raise ProviderError('The AI provider reported a stream error')
                             choices = parsed.get("choices", [])
                             if not choices:
                                 continue
+                            if choices[0].get('finish_reason') == 'length':
+                                raise PartialStreamError('The response reached the model output limit before completion. Retry with a smaller request or ask to continue.')
+                            if choices[0].get('finish_reason') == 'error':
+                                raise ProviderError('The AI provider reported an incomplete response')
                             delta = choices[0].get("delta", {})
+                            reasoning = delta.get("reasoning") or delta.get("reasoning_content")
+                            if reasoning and on_reasoning:
+                                try:
+                                    on_reasoning(reasoning)
+                                except Exception:
+                                    pass
                             content = delta.get("content", "")
                             if content:
                                 yield content
                         except json.JSONDecodeError:
                             continue
+
+                raise ProviderError('Provider stream ended without a completion event')
 
     async def _anthropic_stream(self, api_key: str, model: str, messages: list[dict], *, temperature: float = 0.4, response_format: dict | None = None) -> AsyncGenerator[str, None]:
         """Streaming for Anthropic Claude API."""
@@ -637,8 +762,9 @@ Use this as an example of structure. Connect your preferred provider to explore 
                     resp_body = await response.aread()
                     raise ProviderError(f"API error {response.status_code}: {resp_body.decode()[:500]}")
                 buffer = ""
+                decoder = codecs.getincrementaldecoder('utf-8')()
                 async for chunk in response.aiter_bytes():
-                    buffer += chunk.decode()
+                    buffer += decoder.decode(chunk)
                     while "\n" in buffer:
                         line, buffer = buffer.split("\n", 1)
                         line = line.strip()
@@ -655,5 +781,8 @@ Use this as an example of structure. Connect your preferred provider to explore 
                                     yield text
                             elif event_type == "message_stop":
                                 return
+                            elif event_type == 'error':
+                                raise ProviderError('The AI provider reported a stream error')
                         except json.JSONDecodeError:
                             continue
+                raise ProviderError('Provider stream ended without a completion event')

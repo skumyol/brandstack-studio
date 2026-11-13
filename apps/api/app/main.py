@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 from sqlalchemy import inspect as sa_inspect, text
 from app.core.config import get_settings
 from app.db.session import Base, engine, SessionLocal
@@ -126,6 +127,16 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+
+from app.services.model_router import ProviderUnavailableError
+
+
+@app.exception_handler(ProviderUnavailableError)
+async def provider_unavailable(request: Request, error: ProviderUnavailableError):
+    return JSONResponse(status_code=error.status_code, content={'detail': str(error)})
+
+
 os.makedirs(settings.upload_dir, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.upload_dir), name="uploads")
 origins = [x.strip() for x in settings.cors_origins.split(",") if x.strip()]

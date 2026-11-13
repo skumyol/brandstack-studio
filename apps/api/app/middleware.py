@@ -138,10 +138,14 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         now = time.time()
         window = settings.rate_limit_window
-        max_requests = settings.rate_limit_requests
+        # Reads and writes get separate budgets: a single workspace load issues
+        # ~25 GETs, so one shared budget throttled normal navigation.
+        is_read = request.method in ("GET", "HEAD", "OPTIONS")
+        max_requests = settings.rate_limit_read_requests if is_read else settings.rate_limit_requests
+        bucket = f"{client_key}:{'read' if is_read else 'write'}"
 
         with self._lock:
-            dq = self._windows[client_key]
+            dq = self._windows[bucket]
             # Evict expired entries
             while dq and dq[0] < now - window:
                 dq.popleft()

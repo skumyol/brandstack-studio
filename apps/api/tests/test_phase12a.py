@@ -149,3 +149,78 @@ class TestGraphStateToolFields:
         assert "tool_calls" in annotations
         assert "tool_results" in annotations
         assert "tool_iterations" in annotations
+
+
+class TestVisionModelRouting:
+    """Images must go to a model that can read them (Qwen multimodal), not text-only DeepSeek."""
+
+    def test_openrouter_images_use_qwen_vision_model(self):
+        from app.core.config import get_settings
+        from app.services.tools import vision_model_for
+        provider, model = vision_model_for("openrouter", "deepseek/deepseek-v4-pro-0813")
+        assert provider == "openrouter"
+        assert model == get_settings().openrouter_vision_model
+        assert model.startswith("qwen/")
+
+    def test_other_provider_without_openrouter_key_unchanged(self):
+        from app.services.tools import vision_model_for
+
+        class Router:
+            def _get_all_keys(self):
+                return {"openai": "k"}
+
+        assert vision_model_for("openai", "gpt-4.1", Router()) == ("openai", "gpt-4.1")
+
+    def test_mock_provider_unchanged(self):
+        from app.services.tools import vision_model_for
+        assert vision_model_for("mock", "mock") == ("mock", "mock")
+
+    def test_explicit_qwen_vision_choice_is_preserved_from_live_catalog(self, monkeypatch):
+        from app.services import openrouter_models
+        from app.services.tools import vision_model_for
+        monkeypatch.setitem(openrouter_models._cache, 'models', [
+            {'id': 'qwen/qwen3.8-max-0902', 'input_modalities': ['text', 'image', 'video']},
+        ])
+        assert vision_model_for('openrouter', 'qwen/qwen3.8-max-0902') == ('openrouter', 'qwen/qwen3.8-max-0902')
+
+    def test_explicit_other_provider_is_preserved_even_with_openrouter_key(self):
+        from app.services.tools import vision_model_for
+        class Router:
+            def _get_all_keys(self):
+                return {'openrouter': 'test-key', 'openai': 'test-key'}
+        assert vision_model_for('openai', 'gpt-4.1', Router()) == ('openai', 'gpt-4.1')
+
+    async def test_multimodal_fallback_uses_qwen_and_only_attaches_to_current_turn(self, db_session, auth_token, monkeypatch):
+        from app.models import User
+        from app.services.model_router import ModelRouter, ProviderError
+        from app.core.config import get_settings
+        router = ModelRouter(db_session, db_session.get(User, auth_token[1]))
+        monkeypatch.setattr(router, '_get_all_keys', lambda: {'nvidia': 'test-key', 'openrouter': 'test-key', 'deepseek': 'test-key'})
+        seen = []
+        async def stream(url, key, model, messages, **kwargs):
+            seen.append((url, model, messages))
+            if 'nvidia' in url:
+                raise ProviderError('Simulated unavailable image provider')
+            yield 'A red square.'
+        monkeypatch.setattr(router, '_retry_stream', stream)
+        messages = [{'role': 'user', 'content': 'Earlier question'}, {'role': 'assistant', 'content': 'Earlier answer'}, {'role': 'user', 'content': 'What colour is this?'}]
+        result = ''.join([part async for part in router.stream_multimodal('nvidia', 'pinned-model', messages, [{'type': 'image', 'mime_type': 'image/png', 'data': 'AA=='}])])
+        assert 'A red square.' in result
+        assert seen[1][1] == get_settings().openrouter_vision_model
+        assert seen[1][2][0] == messages[0]
+        assert seen[1][2][2]['content'][0]['type'] == 'image_url'
+        assert messages[2]['content'] == 'What colour is this?'
+
+    def test_usage_recording_accepts_multimodal_content(self, db_session, auth_token):
+        from app.models import UsageRecord, User
+        from app.services.model_router import ModelRouter
+        _, user_id = auth_token
+        user = db_session.query(User).get(user_id)
+        before = db_session.query(UsageRecord).count()
+        ModelRouter(db_session, user).record_llm_usage(
+            "openrouter", "qwen/qwen3.8-flash",
+            [{"role": "user", "content": [{"type": "text", "text": "What colour?"},
+                                          {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}]}],
+            "Navy",
+        )
+        assert db_session.query(UsageRecord).count() == before + 1

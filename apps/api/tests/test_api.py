@@ -316,16 +316,40 @@ class TestRateLimiting:
             assert subject, "Could not extract user ID"
             user_key = f"user:{int(subject)}"
 
-            # Pre-fill the window to the limit
+            # Pre-fill the read window to the read limit
             now = time.time()
             settings = get_settings()
-            dq = mw.RateLimitMiddleware._windows[user_key]
-            for _ in range(settings.rate_limit_requests):
+            dq = mw.RateLimitMiddleware._windows[f"{user_key}:read"]
+            for _ in range(settings.rate_limit_read_requests):
                 dq.append(now)
 
             res = client.get("/projects", headers=auth_headers)
             assert res.status_code == 429
             assert "Retry-After" in res.headers
+
+            # Writes have their own budget
+            mw.RateLimitMiddleware._windows[f"{user_key}:write"].extend([now] * settings.rate_limit_requests)
+            res = client.post("/projects", json={"name": "Over limit"}, headers=auth_headers)
+            assert res.status_code == 429
+        finally:
+            mw.RateLimitMiddleware._disabled = True
+            mw.RateLimitMiddleware._windows = defaultdict(deque)
+
+    def test_reads_do_not_consume_write_budget(self, client, auth_headers):
+        import app.middleware as mw
+        import time
+        from app.core.config import get_settings
+        from app.core.security import decode_access_token
+
+        mw.RateLimitMiddleware._disabled = False
+        mw.RateLimitMiddleware._windows = defaultdict(deque)
+        try:
+            user_key = f"user:{int(decode_access_token(auth_headers['Authorization'].replace('Bearer ', '')))}"
+            settings = get_settings()
+            # A full write budget must not block page loads
+            mw.RateLimitMiddleware._windows[f"{user_key}:write"].extend([time.time()] * settings.rate_limit_requests)
+            assert client.get("/projects", headers=auth_headers).status_code == 200
+            assert settings.rate_limit_read_requests > settings.rate_limit_requests
         finally:
             mw.RateLimitMiddleware._disabled = True
             mw.RateLimitMiddleware._windows = defaultdict(deque)

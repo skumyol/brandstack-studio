@@ -216,3 +216,47 @@ class TestCategoryTier:
 
     def test_structured_uses_strong(self):
         assert CATEGORY_TIER["structured"] == "strong"
+
+
+class TestFastTier:
+    """Quick follow-ups use a fast model; deliverables keep the strong tier."""
+
+    def test_classify_turn(self):
+        from app.services.model_routing import classify_turn
+        for msg in ("Thanks!", "Got it.", "ok, shorter please", "谢谢", "明白了"):
+            assert classify_turn(msg) == "quick", msg
+        for msg in ("Why is route B stronger?", "Which name do you prefer?", "Write the full brand story", "Develop 3 positioning routes", "Red-team it", "Draft the client email",
+                    "Which pillars overlap or lack proof? Tighten them.", "Run the seven naming tests and rank the names.",
+                    "Suggest real typeface pairings and a palette with HEX values."):
+            assert classify_turn(msg) == "deliverable", msg
+        assert classify_turn("word " * 26) == "deliverable"
+
+    @pytest.mark.parametrize("message", [
+        "Which names have pronunciation risks?",
+        "Which names have pronunciation or meaning risks in our target languages?",
+        "Any cultural risks?", "Is this claim supported?", "What is missing?",
+        "Why?", "Why not?", "B or C?", "Thanks, but which is stronger?",
+        "这些名字有哪些发音风险？", "哪個定位更有說服力？", "", "   ",
+    ])
+    def test_analysis_and_ambiguous_followups_keep_step_tier(self, message):
+        from app.services.model_routing import classify_turn
+        turn = classify_turn(message, has_history=True)
+        assert turn == "deliverable"
+        assert resolve_model("auto", "auto", "naming", ["openrouter"], turn=turn) == (
+            "openrouter", MODEL_TIERS["openrouter"]["strong"],
+        )
+
+    def test_first_message_in_thread_is_never_quick(self):
+        from app.services.model_routing import classify_turn
+        assert classify_turn("Why is route B stronger?", has_history=False) == "deliverable"
+
+    def test_quick_turn_uses_fast_model_on_openrouter(self):
+        from app.services.model_routing import MODEL_TIERS, resolve_model
+        quick = resolve_model("auto", "auto", "positioning", ["openrouter"], turn="quick")
+        full = resolve_model("auto", "auto", "positioning", ["openrouter"])
+        assert quick == ("openrouter", MODEL_TIERS["openrouter"]["fast"])
+        assert full[1] != quick[1]
+
+    def test_explicit_model_is_respected_for_quick_turns(self):
+        from app.services.model_routing import resolve_model
+        assert resolve_model("openrouter", "qwen/qwen3.7-plus", "positioning", ["openrouter"], turn="quick") == ("openrouter", "qwen/qwen3.7-plus")

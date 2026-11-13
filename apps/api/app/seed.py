@@ -65,7 +65,7 @@ if nvidia_key:
             provider="nvidia",
             label="NVIDIA (dev)",
             encrypted_api_key=encrypt_secret(nvidia_key),
-            default_model="mistralai/mistral-medium-3.5-128b",
+            default_model="mistralai/mistral-large-4-1t-a52b",
             is_default=False,
         ))
         # Unset any other default keys

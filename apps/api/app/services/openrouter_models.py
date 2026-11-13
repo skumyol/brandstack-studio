@@ -10,6 +10,12 @@ CACHE_TTL_SEC = 1800  # 30 minutes
 _cache: dict = {"fetched_at": 0.0, "models": []}
 
 
+def cached_image_support(model_id: str) -> bool | None:
+    """Return catalog capability, or None before this model has been fetched."""
+    model = next((item for item in _cache['models'] if item['id'] == model_id), None)
+    return 'image' in model['input_modalities'] if model else None
+
+
 def _to_float(value) -> float:
     try:
         return float(value or 0)

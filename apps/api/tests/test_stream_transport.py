@@ -2,6 +2,29 @@
 import pytest
 
 
+@pytest.mark.parametrize('provider', ['openrouter', 'anthropic'])
+async def test_bilingual_provider_stream_survives_split_utf8_bytes(db_session, auth_token, monkeypatch, provider):
+    import json
+    import httpx
+    from app.models import User
+    from app.services.model_router import ModelRouter
+    text = '港畔 / Harbour 🏮 café'
+    event = {'choices': [{'delta': {'content': text}}]} if provider == 'openrouter' else {'type': 'content_block_delta', 'delta': {'text': text}}
+    terminal = '[DONE]' if provider == 'openrouter' else json.dumps({'type': 'message_stop'})
+    payload = ('data: ' + json.dumps(event, ensure_ascii=False) + '\n\ndata: ' + terminal + '\n\n').encode('utf-8')
+    class FragmentedStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for byte in payload:
+                yield bytes([byte])
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=FragmentedStream()))
+    original_client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, 'AsyncClient', lambda **kwargs: original_client(transport=transport, **kwargs))
+    router = ModelRouter(db_session, db_session.get(User, auth_token[1]))
+    messages = [{'role': 'user', 'content': 'Name this hotel'}]
+    stream = router._openai_compatible_stream('https://openrouter.ai/api/v1/chat/completions', 'test-key', 'test-model', messages) if provider == 'openrouter' else router._anthropic_stream('test-key', 'test-model', messages)
+    assert ''.join([chunk async for chunk in stream]) == text
+
+
 @pytest.mark.parametrize("path", ["stream", "brainstorm/stream", "multimodal/stream", "stream/resume"])
 def test_ai_streams_prevent_proxy_transformation(client, auth_headers, path):
     project = client.post("/projects", json={"name": "Stream transport"}, headers=auth_headers)
