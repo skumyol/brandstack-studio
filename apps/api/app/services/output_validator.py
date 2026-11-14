@@ -11,9 +11,17 @@ import json
 from dataclasses import dataclass, field
 
 
+# Kept in step with the house style in packages/prompts/brandstack-master.md.
 BANNED_WORDS = [
     "sanctuary", "oasis", "hidden gem", "timeless elegance",
     "seamless journey", "immersive experience", "world-class", "unparalleled",
+    "nestled", "haven", "unique blend", "curated", "elevated",
+    "delve", "tapestry", "a testament to", "serves as a", "stands as a",
+]
+# Whole words only, so "haven" does not match "haven't".
+_BANNED_PATTERNS = [
+    (word, re.compile(rf"(?<![\w'’-]){re.escape(word)}(?![\w'’])", re.IGNORECASE))
+    for word in BANNED_WORDS
 ]
 
 # Steps whose replies are always checked when they look like a deliverable
@@ -83,12 +91,8 @@ def _check_markdown_structure(content: str) -> list[str]:
 
 
 def _check_banned_words(content: str) -> list[str]:
-    """Check for banned luxury cliché words."""
-    found = []
-    content_lower = content.lower()
-    for word in BANNED_WORDS:
-        if word in content_lower:
-            found.append(word)
+    """Check for banned cliché and machine-sounding words (whole words only)."""
+    found = [word for word, pattern in _BANNED_PATTERNS if pattern.search(content)]
     if found:
         return [f"Banned words detected: {', '.join(found)}"]
     return []

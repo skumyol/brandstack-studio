@@ -100,6 +100,12 @@ class TestProportionalValidation:
         result = validate_reply("brand_story", "Think of it as a sanctuary by the sea.")
         assert any("sanctuary" in w for w in result.warnings)
 
+    def test_banned_language_matches_whole_words_only(self):
+        assert validate_reply("brand_story", "We haven't tested the name with guests yet.").warnings == []
+        result = validate_reply("brand_story", "A quiet haven where we delve into the Tapestry of the street.")
+        flagged = " ".join(result.warnings)
+        assert "haven" in flagged and "delve" in flagged and "tapestry" in flagged
+
     def test_markdown_deck_outline_is_valid(self):
         rows = "\n".join(f"| {i} | Slide {i} | Message {i} | Visual | No |" for i in range(1, 7))
         deck = ("# Deck Outline\n\n## Presentation Objective\nAlign on positioning.\n\n## Recommended Structure\n\n"
