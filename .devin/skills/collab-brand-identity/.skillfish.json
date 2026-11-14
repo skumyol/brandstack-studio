@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "name": "collab-brand-identity",
+  "owner": "modu-ai",
+  "repo": "cowork-plugins",
+  "path": "plugins/moai-coworker/skills/collab-brand-identity",
+  "branch": "main",
+  "sha": "cf4e712e480e1b12be369fc3d5659863bc4c1923",
+  "source": "manual"
+}
