@@ -55,7 +55,7 @@ function createDocumentService(host) {
             if (!candidate.isValid) candidate = items(app.fonts).find(item => item.isValid &&
                 (item.fontFamily === name || String(item.name).split('\t')[0] === name)) || candidate;
             if (candidate.isValid) {
-                if (name !== requested) warnings.push(`Font “${requested}” is unavailable; used ${name}.`);
+                if (name !== requested) warnings.push(`Font "${requested}" is unavailable, so ${name} was used instead.`);
                 return candidate;
             }
         }
@@ -224,7 +224,7 @@ function createDocumentService(host) {
         }).join("\n\n---\n\n");
         if (!text.trim() || text.length > 200000) throw new Error("The linked copy is empty or exceeds 200,000 characters. Split it into smaller documents.");
         return {
-            request_id: newRequestId(), title: `InDesign review — ${doc.name || source.projectName}`.slice(0, 200),
+            request_id: newRequestId(), title: `InDesign review: ${doc.name || source.projectName}`.slice(0, 200),
             content_markdown: text, source_document: String(doc.name || "Untitled").slice(0, 255),
             source_output_ids: [...new Set(links.map(({ link }) => link.outputId).filter(id => Number.isInteger(id)))],
         };

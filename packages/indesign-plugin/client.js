@@ -66,7 +66,7 @@ class StudioClient {
                     throw new StudioError(messages[response.status] || "The Studio could not complete the request. Try again shortly.", response.status);
                 }
                 const result = await response.json().catch(() => { throw new StudioError("The Studio returned an unexpected response. Check the Studio URL."); });
-                if (generation !== this.revision) throw new StudioError("The connection changed. Please try again.");
+                if (generation !== this.revision) throw new StudioError("The connection changed. Try again.");
                 return result;
             };
             return await Promise.race([operation(), deadline]);

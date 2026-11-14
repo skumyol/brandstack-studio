@@ -60,7 +60,7 @@ function createPanel({ document, client, documents, secureStorage, decodeBytes, 
         controls();
     }
     function renderConnection(user) { $("connectionName").textContent = user.name || user.email; $("connectionUrl").textContent = client.base; show("loginSection", false); show("mainPanel", true); }
-    function access() { $("projectAccess").textContent = project?.can_edit === false ? "View-only access · import available; copy-back needs an editor." : ""; }
+    function access() { $("projectAccess").textContent = project?.can_edit === false ? "View-only access. You can import copy, but sending it back to Studio needs edit access." : ""; }
     async function refresh() {
         status("Refreshing Studio projects…"); projects = await client.projects();
         if (project) project = projects.find(row => row.id === project.id) || null;
@@ -123,7 +123,7 @@ function createPanel({ document, client, documents, secureStorage, decodeBytes, 
     bind("btnSendBack", async () => {
         if (!preview || !$("reviewTitle").value.trim()) throw new Error("Give this review draft a title first.");
         status("Creating a review draft in Studio…"); const sent = await client.copyBack(project.id, preview);
-        hidePreview(); status(`Created review draft “${sent.title}”. Existing Studio outputs were kept.`, "success");
+        hidePreview(); status(`Created review draft "${sent.title}". Existing Studio outputs were kept.`, "success");
     });
     bind("btnCancelBack", async () => { hidePreview(); status("Copy-back cancelled."); });
     async function start() {

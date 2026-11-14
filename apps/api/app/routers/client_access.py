@@ -112,7 +112,7 @@ async def submit_client_feedback(token: str, payload: ClientFeedbackCreate, db: 
     if payload.action != "comment":
         raise HTTPException(status_code=400, detail="Use the signed decision action to approve or request changes")
     if not payload.feedback_text.strip():
-        raise HTTPException(status_code=400, detail="Please enter a comment before sending")
+        raise HTTPException(status_code=400, detail="Enter a comment before sending.")
     if payload.output_document_id:
         _client_output(token, payload.output_document_id, db)
     feedback = FeedbackItem(project_id=access.project_id, output_document_id=payload.output_document_id, stakeholder=payload.stakeholder, feedback_text=payload.feedback_text, severity="normal", status="open", action=payload.action)

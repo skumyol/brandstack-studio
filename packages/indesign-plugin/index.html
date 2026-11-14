@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>BrandStack Studio</title><link rel="stylesheet" href="styles.css"><script src="index.js"></script></head>
 <body>
-<header><h1>BrandStack <span>Studio</span></h1><p>Copy, connected to your canvas.</p></header>
+<header><h1>BrandStack <span>Studio</span></h1><p>Import Studio outputs into InDesign and send edits back.</p></header>
 <main>
 <section id="loginSection">
-    <h2>Connect your Studio</h2><p class="muted">Use the Studio address supplied by your team.</p>
+    <h2>Connect to Studio</h2><p class="muted">Use the Studio address your team gave you.</p>
     <label for="serverUrl">Studio URL</label><input id="serverUrl" type="text" placeholder="https://studio.example.com">
     <label for="email">Email</label><input id="email" type="text" placeholder="you@example.com">
     <label for="password">Password</label><input id="password" type="password" placeholder="Your Studio password">
@@ -24,8 +24,8 @@
     <button id="btnPageLayout" disabled>Create project deck in a new document</button>
     <button id="btnApplyStyles" disabled>Apply brand styles to linked copy</button><button id="btnLayoutQA" disabled>Check document layout</button>
     <section id="qaReport" class="report hidden"><h3>Layout checks</h3><div id="qaResults"></div></section>
-    <div class="rule"></div><h2>Bring edited copy back</h2>
-    <p class="muted">Preview linked text, then create a new review draft in Studio. Existing outputs keep their content and approval.</p>
+    <div class="rule"></div><h2>Send edited copy to Studio</h2>
+    <p class="muted">Preview the linked text, then create a review draft in Studio. Existing outputs keep their content and approval.</p>
     <button id="btnPreviewBack" disabled>Preview copy-back</button>
     <section id="copyBackPreview" class="report hidden">
         <label for="reviewTitle">Review draft title</label><input id="reviewTitle" type="text" maxlength="200">
