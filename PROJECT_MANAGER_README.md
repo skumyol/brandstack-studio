@@ -122,7 +122,7 @@ Review links are dynamic project views, not frozen delivery packages. Later elig
 
 ### Export and deliver
 
-Available formats are Markdown, Word (`.docx`), PowerPoint (`.pptx`), Deck JSON, InDesign IDML, and InDesign script (`.idjs`). Use the output export controls and the appropriate project/deck style.
+Available formats are PDF (`.pdf`), Markdown, Word (`.docx`), PowerPoint (`.pptx`), Deck JSON, InDesign IDML, and InDesign script (`.idjs`). Open **Outputs → Export → PDF** for a paginated document containing the full written strategy, with embedded English and Chinese fonts. PDF, Word, and Markdown are document exports; deck settings apply to presentation formats.
 
 **Studio exports include private drafts.** The client's restricted review view does not determine export inclusion. Open every final export and verify its contents before sending it. Selective export of only approved outputs is not an established capability of the current export flow.
 

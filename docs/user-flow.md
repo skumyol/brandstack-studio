@@ -43,7 +43,7 @@ The workspace includes:
 - **Output library** — saved outputs with versioning, approval workflow, critique modes, inline editing, and a client-feedback inbox
 - **Deck preview** — visual slide editor with inline editing, drag-reorder, bullet management
 - **Source materials** — file uploads (images, PDFs) with metadata
-- **Export actions** — Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, PPTX
+- **Export actions** — PDF, Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, PPTX
 
 ## 5. Chat
 
@@ -135,6 +135,7 @@ Critique results include per-dimension scores (strong/weak) and saved as `Critiq
 ## 8. Export
 
 User exports:
+- **PDF** — searchable, paginated strategy document with embedded fonts, bilingual text, headings, lists, and tables. Download from Outputs → Export → PDF. Includes all project outputs, including private drafts.
 - **Markdown** — raw markdown bundle
 - **DOCX** — Word document with project name and all outputs
 - **Deck JSON** — structured deck data for the visual editor

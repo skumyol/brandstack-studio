@@ -14,7 +14,7 @@ Next.js Frontend
       → Output Validation (per-step format checking)
       → Hermes Bridge (generalist agent sidecar)
     → Saved Output Documents (versioned, embeddings, approvals)
-    → Export Renderers (Markdown, DOCX, PPTX, Deck JSON, IDJS, IDML)
+    → Export Renderers (PDF, Markdown, DOCX, PPTX, Deck JSON, IDJS, IDML)
     → Platform Services (audit, rate limiting, usage tracking)
 ```
 
@@ -156,7 +156,7 @@ Task-aware auto-selection of provider and model based on workflow step.
 - chat (streaming via LangGraph, brainstorm, multimodal, tool calling)
 - outputs (versioning, CRUD, approval workflow)
 - critiques (red team + internal modes)
-- exports (Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, PPTX)
+- exports (PDF, Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, PPTX)
 - InDesign panel copy-back (project editor access, source-output scope checks, persisted request IDs, separate unapproved drafts)
 - organizations (CRUD, team management, roles)
 - client access (token-based external sharing, feedback)

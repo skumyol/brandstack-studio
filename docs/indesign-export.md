@@ -30,6 +30,14 @@ Generates a `.idml` file — a ZIP archive of XML files that Adobe InDesign can 
 
 Implemented in `app/services/idml_export.py` (Phase 13).
 
+## PDF
+
+Download from **Outputs → Export → PDF**. The API renders a searchable strategy document using ReportLab and bundled Charter, Merriweather Sans, and Chinese fallback fonts. Headings, emphasis, links, lists, code, and tables retain their structure. Long text and table rows continue across pages; tables repeat their header. Documents use A4 portrait, switching to landscape when a table has five or more columns. Page numbers and the project name appear on each page.
+
+PDF is a full-document export, independent of deck template/style settings. Like the other studio exports, it includes private drafts. Sign-in and project access are required; a client review token cannot download it. Font assets and licenses ship with the API, so no browser, office application, system font installation, or font-service connection is required to generate a PDF.
+
+Implemented in `apps/api/app/services/pdf_export.py`; endpoint: `POST /projects/{project_id}/exports/pdf`.
+
 ## DOCX
 
 Generates a Word document via `python-docx`:

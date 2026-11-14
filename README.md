@@ -7,6 +7,7 @@ BrandStack Studio is an AI-assisted workspace for managing branding projects fro
 | You need to… | Start here |
 | --- | --- |
 | Run a project or prepare a client handover | [Project Manager README](PROJECT_MANAGER_README.md) |
+| Download a strategy as a PDF | [PDF export guide](docs/pdf-export-2026-11-14.md) |
 | Understand the user journey in more detail | [User flow](docs/user-flow.md) |
 | Install and run the application locally | [Local setup](#local-setup) below |
 | Coordinate deployment and delivery acceptance | [Release checklist](docs/release-checklist.md) |
@@ -31,7 +32,7 @@ BrandStack Studio includes:
 - saved outputs with versioning
 - red-team critique + internal critique mode
 - auto-summarization of completed workflow steps
-- Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, and PPTX export
+- PDF, Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, and PPTX export
 - organizations with team permissions (owner, admin, member, viewer)
 - client workspace with token-based access and feedback
 - output approval workflow (submit → review → approve/reject)
@@ -162,7 +163,7 @@ incremental SSE and authenticated rate limits, then removes its test resources.
 8. Save useful responses as output documents.
 9. Run red-team or internal critique on outputs.
 10. Submit outputs for review, approve or reject with comments.
-11. Export Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, or PPTX.
+11. Export PDF, Markdown, DOCX, Deck JSON, InDesign `.idjs`, IDML, or PPTX.
 12. Generate client access links for external stakeholders to view and comment.
 
 ## Production Hardening
