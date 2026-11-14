@@ -5,7 +5,7 @@ const styles = [{ id: 11, org_id: 3, name: 'Editorial warm', font: 'Georgia', ac
 const orgTemplates = [{ id: 21, org_id: 3, name: 'Hotel sprint', project_type: 'hotel', workflow_steps_json: JSON.stringify([{ step_key: 'intake', label: 'Intake' }, { step_key: 'audit', label: 'Audit' }]), brief_template_json: '{}' }];
 const globalTemplates = [{ id: 20, org_id: null, name: 'Starter', project_type: 'retail', workflow_steps_json: '[]', brief_template_json: '{}' }];
 
-function mockSettings(page: Page, opts: { styleRows?: unknown[]; deleted?: number[] } = {}) {
+function mockSettings(page: Page, opts: { styleRows?: unknown[]; deleted?: number[]; failTemplate?: boolean } = {}) {
   const styleRows = [...(opts.styleRows ?? styles)];
   const templateRows = [...orgTemplates];
   const posted: unknown[] = [];
@@ -22,8 +22,15 @@ function mockSettings(page: Page, opts: { styleRows?: unknown[]; deleted?: numbe
     else if (path === '/organizations/3/styles' && method === 'POST') { const p = route.request().postDataJSON(); posted.push(p); body = { id: 12, org_id: 3, ...p }; }
     else if (/^\/styles\/\d+$/.test(path) && method === 'PATCH') { const p = route.request().postDataJSON(); const id = Number(path.split('/').pop()); posted.push(p); body = { id, org_id: 3, ...p }; }
     else if (/^\/styles\/\d+$/.test(path) && method === 'DELETE') { (opts.deleted ??= []).push(Number(path.split('/').pop())); return route.fulfill({ status: 204, body: '' }); }
-    else if (path === '/organizations/3/templates') body = templateRows;
-    else if (path === '/organizations/3/templates' && method === 'POST') body = { id: 22, org_id: 3, ...route.request().postDataJSON() };
+    else if (path === '/organizations/3/templates' && method === 'GET') body = templateRows;
+    else if (path === '/organizations/3/templates' && method === 'POST') {
+      if (opts.failTemplate) return route.fulfill({ status: 503, json: { detail: 'Could not save this template.' } });
+      const payload = route.request().postDataJSON();
+      posted.push(payload);
+      const saved = { id: 22, org_id: 3, name: payload.name, project_type: payload.project_type, workflow_steps_json: JSON.stringify(payload.workflow_steps), brief_template_json: JSON.stringify(payload.brief_template) };
+      templateRows.push(saved);
+      body = saved;
+    }
     else if (path === '/templates') body = globalTemplates;
     else if (path === '/organizations/3/branding') body = org;
     else return route.continue();
@@ -87,6 +94,53 @@ test('settings lists global and studio templates', async ({ page }) => {
   await expect(page.getByText('Starter')).toBeVisible();
   await expect(page.getByText('Hotel sprint')).toBeVisible();
   await expect(page.getByText('hotel · 2 steps')).toBeVisible();
+});
+
+for (const width of [375, 768, 1440]) {
+  test(`create a reusable workflow with ordered named steps at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    const state = mockSettings(page);
+    await page.goto('/settings');
+    await page.getByRole('button', { name: 'New template', exact: true }).click();
+    await page.getByLabel('Name', { exact: true }).fill('Workshop sprint');
+    const steps = page.getByRole('group', { name: 'Workflow steps', exact: true });
+    await steps.getByRole('button', { name: 'Add workflow step' }).click();
+    await steps.getByRole('textbox', { name: 'Step 1 name' }).fill('Discovery workshop');
+    await steps.getByRole('button', { name: 'Add workflow step' }).click();
+    await steps.getByRole('textbox', { name: 'Step 2 name' }).fill('Market research');
+    await steps.getByRole('button', { name: 'Move Market research up' }).click();
+    await expect(steps.getByRole('textbox', { name: 'Step 1 name' })).toHaveValue('Market research');
+    await steps.getByRole('button', { name: 'Add workflow step' }).click();
+    await steps.getByRole('textbox', { name: 'Step 3 name' }).fill('Unneeded step');
+    await steps.getByRole('button', { name: 'Remove Unneeded step' }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await steps.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`workflow-template-${width}.png`) });
+    await page.getByRole('button', { name: 'Create template', exact: true }).click();
+    await expect(page.getByText('Template created. You can pick it when starting a new project.')).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Workshop sprint' })).toContainText('2 steps');
+    const payload = state.posted[0] as { workflow_steps: { step_key: string; label: string }[] };
+    expect(payload.workflow_steps.map(step => step.label)).toEqual(['Market research', 'Discovery workshop']);
+    expect(new Set(payload.workflow_steps.map(step => step.step_key)).size).toBe(2);
+  });
+}
+
+test('workflow template creation keeps ordered steps after a failed save', async ({ page }) => {
+  const options = { failTemplate: true };
+  const state = mockSettings(page, options);
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'New template', exact: true }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Custom process');
+  await page.getByRole('button', { name: 'Add workflow step' }).click();
+  const name = page.getByRole('textbox', { name: 'Step 1 name' });
+  await name.fill('Stakeholder interviews');
+  await page.getByRole('button', { name: 'Create template', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not save this template.' })).toBeVisible();
+  await expect(name).toHaveValue('Stakeholder interviews');
+  options.failTemplate = false;
+  await page.getByRole('button', { name: 'Create template', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'Custom process' })).toBeVisible();
+  expect(state.posted).toHaveLength(1);
 });
 
 test('new project form offers templates and style, from-template POST', async ({ page }) => {

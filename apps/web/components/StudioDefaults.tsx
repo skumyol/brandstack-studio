@@ -6,6 +6,7 @@ import {
   listOrgTemplates, listGlobalTemplates, createProjectTemplate, deleteProjectTemplate,
 } from "@/lib/api";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { WorkflowTemplateEditor, type TemplateStep } from "@/components/WorkflowTemplateEditor";
 
 const FONT_OPTIONS = ["Georgia", "Times New Roman", "Arial", "Helvetica"];
 const GRID_OPTIONS = ["12-column", "8-column", "6-column"];
@@ -15,7 +16,7 @@ const TYPE_OPTIONS = [
   { value: "place", label: "Place branding" },
 ];
 const emptyStyle: StyleProfilePayload = { name: "", font: "Georgia", accent: "#1a1a1a", grid: "12-column", margin: 48 };
-const emptyTemplate = { name: "", project_type: "hotel", workflow_steps: "", brief_template: "" };
+const emptyTemplate = { name: "", project_type: "hotel", brief_template: "" };
 
 function stepCount(t: ProjectTemplate): number {
   const raw = t.workflow_steps_json;
@@ -41,6 +42,7 @@ export function StudioDefaults({ orgId, orgName, canManage }: { orgId: number; o
   const [confirmStyleDelete, setConfirmStyleDelete] = useState<number | null>(null);
   const stylePending = useRef(false);
   const [templateDraft, setTemplateDraft] = useState({ ...emptyTemplate });
+  const [templateSteps, setTemplateSteps] = useState<TemplateStep[]>([]);
   const [showTemplateForm, setShowTemplateForm] = useState(false);
   const [templateBusy, setTemplateBusy] = useState("");
   const [templateError, setTemplateError] = useState("");
@@ -111,24 +113,23 @@ export function StudioDefaults({ orgId, orgName, canManage }: { orgId: number; o
   async function saveTemplate(e: React.FormEvent) {
     e.preventDefault();
     if (templatePending.current || !templateDraft.name.trim()) return;
-    let workflowSteps: Record<string, unknown>[] = [];
+    const workflowSteps = templateSteps.map(step => ({ ...step, label: step.label.trim() }));
+    if (workflowSteps.some(step => !step.label)) { setTemplateError("Give each workflow step a name."); return; }
     let briefTemplate: Record<string, unknown> = {};
     try {
-      if (templateDraft.workflow_steps.trim()) workflowSteps = JSON.parse(templateDraft.workflow_steps);
       if (templateDraft.brief_template.trim()) briefTemplate = JSON.parse(templateDraft.brief_template);
     } catch {
-      setTemplateError("Workflow steps and brief defaults must be valid JSON.");
+      setTemplateError("Brief defaults must be valid JSON.");
       return;
     }
-    if (!Array.isArray(workflowSteps)) { setTemplateError("Workflow steps must be a JSON array."); return; }
-    if (typeof briefTemplate !== "object" || Array.isArray(briefTemplate)) { setTemplateError("Brief defaults must be a JSON object."); return; }
+    if (!briefTemplate || typeof briefTemplate !== "object" || Array.isArray(briefTemplate)) { setTemplateError("Brief defaults must be a JSON object."); return; }
     templatePending.current = true;
     setTemplateBusy("save"); setTemplateError(""); setTemplateNotice("");
     try {
       const saved = await createProjectTemplate(orgId, { name: templateDraft.name.trim(), project_type: templateDraft.project_type, workflow_steps: workflowSteps, brief_template: briefTemplate });
       setTemplates(previous => [...previous, saved]);
       setTemplateNotice("Template created. You can pick it when starting a new project.");
-      setShowTemplateForm(false); setTemplateDraft({ ...emptyTemplate });
+      setShowTemplateForm(false); setTemplateDraft({ ...emptyTemplate }); setTemplateSteps([]);
     } catch (err) {
       setTemplateError(err instanceof Error ? err.message : "Could not save the template. Try again.");
     } finally {
@@ -173,8 +174,8 @@ export function StudioDefaults({ orgId, orgName, canManage }: { orgId: number; o
                 </div>
                 {canManage && (
                   <div className="flex shrink-0 gap-2">
-                    <button aria-label={`Edit ${style.name}`} className="studio-button-secondary p-1.5" onClick={() => startEditStyle(style)} disabled={!!styleBusy}><Pencil size={14} aria-hidden="true" /></button>
-                    <button aria-label={`Delete ${style.name}`} className={`p-1.5 ${confirmStyleDelete === style.id ? "bg-red-50 text-red-700 rounded-md" : "studio-button-secondary"}`} onClick={() => void removeStyle(style.id)} disabled={!!styleBusy}>{styleBusy === `delete:${style.id}` ? "…" : confirmStyleDelete === style.id ? "Sure?" : <Trash2 size={14} aria-hidden="true" />}</button>
+                    <button aria-label={`Edit ${style.name}`} className="studio-button-secondary min-h-8 min-w-8 p-1.5" onClick={() => startEditStyle(style)} disabled={!!styleBusy}><Pencil size={14} aria-hidden="true" /></button>
+                    <button aria-label={`Delete ${style.name}`} className={`min-h-8 min-w-8 p-1.5 ${confirmStyleDelete === style.id ? "bg-red-50 text-red-700 rounded-md" : "studio-button-secondary"}`} onClick={() => void removeStyle(style.id)} disabled={!!styleBusy}>{styleBusy === `delete:${style.id}` ? "…" : confirmStyleDelete === style.id ? "Sure?" : <Trash2 size={14} aria-hidden="true" />}</button>
                   </div>
                 )}
               </article>
@@ -241,12 +242,12 @@ export function StudioDefaults({ orgId, orgName, canManage }: { orgId: number; o
                   <div><label htmlFor="template-name" className="label">Name</label><input id="template-name" className="input mt-1" required maxLength={80} autoFocus placeholder="e.g. Boutique hotel sprint" value={templateDraft.name} onChange={e => setTemplateDraft({ ...templateDraft, name: e.target.value })} /></div>
                   <div><label htmlFor="template-type" className="label">Project type</label><select id="template-type" className="input mt-1" value={templateDraft.project_type} onChange={e => setTemplateDraft({ ...templateDraft, project_type: e.target.value })}>{TYPE_OPTIONS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
                 </div>
-                <div><label htmlFor="template-steps" className="label">Workflow steps (JSON array, optional)</label><textarea id="template-steps" className="input mt-1 font-mono text-xs" rows={3} placeholder='[{"step_key":"intake","label":"Project Intake"}]' value={templateDraft.workflow_steps} onChange={e => setTemplateDraft({ ...templateDraft, workflow_steps: e.target.value })} /><p className="mt-1 text-xs text-muted">Leave empty to keep the default workflow.</p></div>
+                <WorkflowTemplateEditor steps={templateSteps} onChange={setTemplateSteps}/>
                 <div><label htmlFor="template-brief" className="label">Brief defaults (JSON object, optional)</label><textarea id="template-brief" className="input mt-1 font-mono text-xs" rows={2} placeholder='{"market":"Singapore"}' value={templateDraft.brief_template} onChange={e => setTemplateDraft({ ...templateDraft, brief_template: e.target.value })} /></div>
               </fieldset>
               <div className="mt-4 flex gap-3">
                 <button className="studio-button text-sm" disabled={!!templateBusy}>{templateBusy === "save" ? "Saving…" : "Create template"}</button>
-                <button type="button" className="studio-button-secondary text-sm" disabled={!!templateBusy} onClick={() => { setShowTemplateForm(false); setTemplateDraft({ ...emptyTemplate }); setTemplateError(""); }}><X size={14} aria-hidden="true" />Cancel</button>
+                <button type="button" className="studio-button-secondary text-sm" disabled={!!templateBusy} onClick={() => { setShowTemplateForm(false); setTemplateDraft({ ...emptyTemplate }); setTemplateSteps([]); setTemplateError(""); }}><X size={14} aria-hidden="true" />Cancel</button>
               </div>
             </form>
           ) : <button className="mt-4 flex items-center gap-1.5 text-sm font-medium text-accent underline underline-offset-4" onClick={() => setShowTemplateForm(true)}><Plus size={14} aria-hidden="true" />New template</button>

@@ -1,144 +1,57 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { WorkflowStep, ProjectMember, api, formatDue } from "@/lib/api";
-import {
-  DndContext,
-  closestCenter,
-  PointerSensor,
-  KeyboardSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import {
-  SortableContext,
-  verticalListSortingStrategy,
-  useSortable,
-  arrayMove,
-  sortableKeyboardCoordinates,
-} from "@dnd-kit/sortable";
+import { createWorkflowStepKey } from "@/lib/workflow";
+import { DndContext, closestCenter, PointerSensor, KeyboardSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, verticalListSortingStrategy, useSortable, arrayMove, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Plus, Trash2, GripVertical, X } from "lucide-react";
+import { Plus, Trash2, GripVertical, ArrowUp, ArrowDown, Check, Minus, Pencil, ChevronDown, X } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 
 const statusLabels: Record<WorkflowStep["status"], string> = {
-  active: "Active",
-  in_progress: "In progress",
-  blocked: "Upcoming",
-  completed: "Done",
-  not_started: "Ready",
-  skipped: "Skipped"
+  active: "Active", in_progress: "In progress", blocked: "Upcoming", completed: "Done", not_started: "Ready", skipped: "Skipped"
 };
 
-const statusClasses: Record<WorkflowStep["status"], string> = {
-  active: "bg-accent/15 text-ink",
-  in_progress: "bg-amber-100 text-amber-900",
-  blocked: "bg-stonepanel text-muted",
-  completed: "bg-ink text-paper",
-  not_started: "bg-white text-muted",
-  skipped: "bg-white text-muted"
-};
+const isDone = (status: WorkflowStep["status"]) => status === "completed" || status === "skipped";
 
-function initialsName(name: string) {
-  const first = name.split(/[\s@]/)[0];
-  return first.length > 14 ? `${first.slice(0, 13)}…` : first;
+/** Rail node: filled check = done, ringed number = current, hollow number = upcoming, dashed = skipped. */
+function StepNode({ status, number }: { status: WorkflowStep["status"]; number: number }) {
+  const base = "relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs leading-none";
+  if (status === "completed") return <span aria-hidden="true" className={`${base} bg-accent text-white`}><Check size={12} strokeWidth={3}/></span>;
+  if (status === "skipped") return <span aria-hidden="true" className={`${base} border border-dashed border-control bg-paper text-muted`}><Minus size={11}/></span>;
+  if (status === "active" || status === "in_progress") return <span aria-hidden="true" className={`${base} border-2 border-accent bg-paper font-semibold tabular-nums text-accent ring-4 ring-brand/20`}>{number}</span>;
+  return <span aria-hidden="true" className={`${base} border border-control bg-paper tabular-nums text-muted`}>{number}</span>;
 }
 
-function SortableStep({
-  step,
-  idx,
-  isActive,
-  isEditing,
-  onSelect,
-  onRemove,
-  busy,
-}: {
-  step: WorkflowStep;
-  idx: number;
-  isActive: boolean;
-  isEditing: boolean;
-  onSelect: () => void;
-  onRemove: () => void;
-  busy: boolean;
+function SortableStep({ step, index, count, selected, busy, onMove, onRemove }: {
+  step: WorkflowStep; index: number; count: number; selected: boolean; busy: boolean;
+  onMove: (direction: -1 | 1) => void; onRemove: () => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: step.step_key, disabled: busy || !isEditing });
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  };
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      data-step-key={step.step_key}
-      className={`group flex items-center gap-1 rounded-lg px-2.5 py-2 text-sm transition ${isActive ? "bg-ink text-paper" : "hover:bg-white/70"} ${isDragging ? "shadow-lg ring-1 ring-accent/30" : ""}`}
-    >
-      {isEditing && (
-        <button
-          {...attributes}
-          {...listeners}
-          className="cursor-grab active:cursor-grabing touch-none text-muted hover:text-ink"
-          title="Drag to reorder"
-          aria-label={`Reorder ${step.label}`} disabled={busy}
-        >
-          <GripVertical className="h-3 w-3" />
-        </button>
-      )}
-      <button
-        className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-100" aria-current={isActive ? "step" : undefined} title={step.label}
-        onClick={onSelect}
-      >
-        <span className="text-xs opacity-70">{String(idx + 1).padStart(2, "0")}</span>
-        <span className="min-w-0 flex-1 leading-5">
-          {step.label}
-          {(step.assignee_name || step.due_date) && step.status !== "completed" && step.status !== "skipped" && (
-            <span className={`mt-0.5 block truncate text-[11px] ${isActive ? "text-paper/70" : "text-muted"}`}>
-              {[step.assignee_name && initialsName(step.assignee_name), step.due_date && formatDue(step.due_date)].filter(Boolean).join(" · ")}
-            </span>
-          )}
-        </span>
-        <span className={`rounded-full px-1.5 py-0.5 text-xs ${isActive ? "bg-paper/20 text-paper" : "sr-only"}`}>
-          {statusLabels[step.status]}
-        </span>
-      </button>
-      {isEditing && step.status !== "active" && (
-        <button
-          className="shrink-0 rounded p-0.5 text-muted hover:text-red-600 transition"
-          onClick={(e) => { e.stopPropagation(); onRemove(); }}
-          title="Remove step"
-          aria-label={`Remove ${step.label}`} disabled={busy}
-        >
-          <Trash2 className="h-3 w-3" />
-        </button>
-      )}
-    </div>
-  );
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: step.step_key, disabled: busy });
+  return <div ref={setNodeRef} data-step-key={step.step_key} style={{ transform: CSS.Transform.toString(transform), transition }}
+    className={`flex min-h-11 items-center gap-1 border-b border-line py-1 text-sm ${isDragging ? "relative z-10 bg-paper shadow-md" : "bg-white"}`}>
+    <button {...attributes} {...listeners} aria-label={`Reorder ${step.label}`} title="Drag to reorder" disabled={busy} className="flex min-h-11 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded text-muted active:cursor-grabbing sm:min-h-8"><GripVertical size={15}/></button>
+    <span className="w-5 shrink-0 text-xs tabular-nums text-muted">{String(index + 1).padStart(2, "0")}</span>
+    <span className={`min-w-0 flex-1 line-clamp-2 ${selected ? "font-medium" : ""}`} title={step.label}>{step.label}</span>
+    <button type="button" className="workflow-edit-action" aria-label={`Move ${step.label} up`} title="Move up" disabled={busy || index === 0} onClick={() => onMove(-1)}><ArrowUp size={14}/></button>
+    <button type="button" className="workflow-edit-action" aria-label={`Move ${step.label} down`} title="Move down" disabled={busy || index === count - 1} onClick={() => onMove(1)}><ArrowDown size={14}/></button>
+    <button type="button" className="workflow-edit-action hover:bg-red-50 hover:text-red-700" aria-label={`Remove ${step.label}`} title={step.status === "active" ? "The active step must stay in the workflow" : "Remove step"} disabled={busy || step.status === "active"} onClick={onRemove}><Trash2 size={14}/></button>
+  </div>;
 }
 
-export function WorkflowSidebar({
-  steps,
-  activeStep,
-  setActiveStep,
-  onOpenWorkspace,
-  onStatusChange,
-  projectId,
-  busy = false,
-  onStepsChanged,
-}: {
-  steps: WorkflowStep[];
-  activeStep: string;
-  setActiveStep: (key: string) => void;
-  onOpenWorkspace?: () => void;
+export function WorkflowSidebar({ steps, activeStep, setActiveStep, onOpenWorkspace, onStatusChange, projectId, busy = false, onStepsChanged }: {
+  steps: WorkflowStep[]; activeStep: string; setActiveStep: (key: string) => void; onOpenWorkspace?: () => void;
   onStatusChange: (key: string, status: "active" | "completed" | "skipped") => void;
-  projectId: number;
-  busy?: boolean;
-  onStepsChanged: () => void;
+  projectId: number; busy?: boolean; onStepsChanged: (steps: WorkflowStep[]) => void;
 }) {
   const [editMode, setEditMode] = useState(false);
   const [showAddList, setShowAddList] = useState(false);
-  const [availableSteps, setAvailableSteps] = useState<{step_key: string; label: string}[]>([]);
+  const [availableSteps, setAvailableSteps] = useState<{ step_key: string; label: string }[]>([]);
+  const [availableLoading, setAvailableLoading] = useState(false);
+  const [availableError, setAvailableError] = useState("");
+  const [stepName, setStepName] = useState("");
+  const [notice, setNotice] = useState("");
   const [localSteps, setLocalSteps] = useState<WorkflowStep[]>(steps);
   const [saving, setSaving] = useState(false);
   const operation = useRef(false);
@@ -146,255 +59,169 @@ export function WorkflowSidebar({
   const [removeKey, setRemoveKey] = useState<string | null>(null);
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [planSaving, setPlanSaving] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const removeConfirm = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (removeKey) removeConfirm.current?.focus(); }, [removeKey]);
 
   useEffect(() => {
     let cancelled = false;
-    api<ProjectMember[]>(`/projects/${projectId}/members`).then(m => { if (!cancelled) setMembers(m); }).catch(() => {});
+    api<ProjectMember[]>(`/projects/${projectId}/members`).then(value => { if (!cancelled) setMembers(value); }).catch(() => {});
     return () => { cancelled = true; };
   }, [projectId]);
-
-  async function savePlan(stepKey: string, patch: { assignee_id?: number | null; due_date?: string | null }) {
-    setPlanSaving(true);
-    setError("");
-    try {
-      await api(`/projects/${projectId}/workflow/${stepKey}/plan`, { method: "PATCH", body: JSON.stringify(patch) });
-      await onStepsChanged();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the plan for this step.");
-    } finally {
-      setPlanSaving(false);
-    }
-  }
-
-  useEffect(() => { if (editMode && !saving) setLocalSteps(steps); }, [steps, editMode, saving]);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
-  );
-
-  const current = steps.find(step => step.step_key === activeStep);
-  const currentIdx = steps.findIndex(step => step.step_key === activeStep);
-  const nextStep = currentIdx >= 0 && currentIdx < steps.length - 1 ? steps[currentIdx + 1] : null;
-
-  const displaySteps = editMode ? localSteps : steps;
-  const listRef = useRef<HTMLDivElement>(null);
-
-  // Keep the selected step visible (e.g. after a deep link from My work).
+  useEffect(() => { if (!saving) setLocalSteps(steps); }, [steps, saving]);
   useEffect(() => {
-    const el = listRef.current?.querySelector<HTMLElement>(`[data-step-key="${window.CSS.escape(activeStep)}"]`);
-    el?.scrollIntoView({ block: "nearest" });
+    listRef.current?.querySelector<HTMLElement>(`[data-step-key="${window.CSS.escape(activeStep)}"]`)?.scrollIntoView({ block: "nearest" });
   }, [activeStep, steps.length]);
 
-  async function handleDragEnd(event: DragEndEvent) {
-    if (operation.current || busy) return;
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    const oldIndex = localSteps.findIndex(s => s.step_key === active.id);
-    const newIndex = localSteps.findIndex(s => s.step_key === over.id);
-    if (oldIndex < 0 || newIndex < 0) return;
-    const reordered = arrayMove(localSteps, oldIndex, newIndex);
-    setLocalSteps(reordered);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const current = steps.find(step => step.step_key === activeStep);
+  const completed = steps.filter(step => step.status === "completed").length;
+
+  async function savePlan(stepKey: string, patch: { assignee_id?: number | null; due_date?: string | null }) {
+    if (planSaving || busy) return;
+    setPlanSaving(true); setError("");
     try {
-      operation.current = true;
-      setError("");
-      setSaving(true);
-      await api(`/projects/${projectId}/workflow/reorder`, {
-        method: "PUT",
-        body: JSON.stringify({ step_keys: reordered.map(s => s.step_key) }),
-      });
-      await onStepsChanged();
+      onStepsChanged(await api<WorkflowStep[]>(`/projects/${projectId}/workflow/${stepKey}/plan`, { method: "PATCH", body: JSON.stringify(patch) }));
     } catch (err) {
-      setError("Could not reorder steps. Try again.");
+      setError(err instanceof Error ? err.message : "Could not save the plan for this step.");
+    } finally { setPlanSaving(false); }
+  }
+
+  async function saveOrder(reordered: WorkflowStep[]) {
+    if (operation.current || busy) return;
+    operation.current = true;
+    setLocalSteps(reordered); setSaving(true); setError(""); setNotice("");
+    try {
+      onStepsChanged(await api<WorkflowStep[]>(`/projects/${projectId}/workflow/reorder`, { method: "PUT", body: JSON.stringify({ step_keys: reordered.map(step => step.step_key) }) }));
+      setNotice("Step order saved.");
+    } catch (err) {
       setLocalSteps(steps);
-    } finally {
-      operation.current = false;
-      setSaving(false);
-    }
+      setError(`Could not reorder steps. ${err instanceof Error ? err.message : "Try again."}`);
+    } finally { operation.current = false; setSaving(false); }
+  }
+
+  async function handleDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return;
+    const from = localSteps.findIndex(step => step.step_key === active.id);
+    const to = localSteps.findIndex(step => step.step_key === over.id);
+    if (from >= 0 && to >= 0) await saveOrder(arrayMove(localSteps, from, to));
   }
 
   async function handleAddStep(stepKey: string, label: string) {
     if (operation.current || busy) return;
+    operation.current = true;
+    setSaving(true); setError(""); setNotice("");
     try {
-      operation.current = true;
-      setError("");
-      setSaving(true);
-      await api(`/projects/${projectId}/workflow`, {
-        method: "POST",
-        body: JSON.stringify({ step_key: stepKey, label }),
-      });
-      setAvailableSteps(prev => prev.filter(s => s.step_key !== stepKey));
-      await onStepsChanged();
+      const updated = await api<WorkflowStep[]>(`/projects/${projectId}/workflow`, { method: "POST", body: JSON.stringify({ step_key: stepKey, label }) });
+      onStepsChanged(updated);
+      setAvailableSteps(previous => previous.filter(step => step.step_key !== stepKey));
+      setStepName(""); setShowAddList(false); setNotice(`${label} added.`);
     } catch (err) {
-      console.error("Add step failed:", err);
-      setError("Could not add the step. Try again.");
-    } finally {
-      operation.current = false;
-      setSaving(false);
-    }
+      setError(err instanceof Error ? err.message : "Could not add the step. Try again.");
+    } finally { operation.current = false; setSaving(false); }
   }
 
   async function fetchAvailableSteps() {
+    setAvailableLoading(true); setAvailableError("");
     try {
-      const data = await api<{available: {step_key: string; label: string}[]}>(`/projects/${projectId}/workflow/available`);
+      const data = await api<{ available: { step_key: string; label: string }[] }>(`/projects/${projectId}/workflow/available`);
       setAvailableSteps(data.available);
-    } catch (err) {
-      console.error("Failed to fetch available steps:", err);
-      setError("Could not load available steps. Close and reopen editing to retry.");
-    }
+    } catch { setAvailableError("Could not load template steps."); }
+    finally { setAvailableLoading(false); }
   }
 
   async function handleRemoveStep(stepKey: string) {
     if (operation.current || busy) return;
+    operation.current = true;
+    setSaving(true); setError(""); setNotice("");
     try {
-      operation.current = true;
-      setError("");
-      setSaving(true);
-      await api(`/projects/${projectId}/workflow/${stepKey}`, { method: "DELETE" });
-      await onStepsChanged();
+      onStepsChanged(await api<WorkflowStep[]>(`/projects/${projectId}/workflow/${stepKey}`, { method: "DELETE" }));
+      setRemoveKey(null); setNotice("Step removed.");
     } catch (err) {
-      console.error("Remove step failed:", err);
-      setError("Could not remove the step. The active step must stay in the workflow.");
-    } finally {
-      operation.current = false;
-      setSaving(false);
-    }
+      setError(err instanceof Error ? err.message : "Could not remove the step. Try again.");
+    } finally { operation.current = false; setSaving(false); }
   }
 
-  function toggleEditMode() {
-    if (operation.current || busy) return;
-    setError("");
-    setRemoveKey(null);
-    if (editMode) {
-      setLocalSteps(steps);
-    } else {
-      setLocalSteps(steps);
-      fetchAvailableSteps();
-    }
-    setEditMode(!editMode);
-    setShowAddList(false);
+  function openEditor(trigger: HTMLButtonElement, add = false) {
+    returnFocus.current = trigger;
+    setLocalSteps(steps); setEditMode(true); setShowAddList(add); setRemoveKey(null); setError(""); setNotice("");
+    if (add) void fetchAvailableSteps();
   }
 
-  return (
-    <aside className="workspace-scroll flex h-full min-h-0 flex-col overflow-hidden border-r border-line bg-paper p-4" aria-label="Project workflow">
-      <div className="mb-2 flex items-center justify-between">
+  return <>
+    <aside className="workflow-sidebar flex h-full min-h-0 flex-col overflow-hidden border-r border-line bg-paper" aria-label="Project workflow">
+      <div className={`relative flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 ${onOpenWorkspace ? "pr-12" : ""}`}>
         <span className="text-sm font-semibold">Workflow</span>
-        <button
-          className={`rounded-md px-2 py-0.5 text-xs font-medium transition ${editMode ? "bg-accent text-white" : "text-muted hover:text-ink hover:bg-white/60"}`}
-          onClick={toggleEditMode} disabled={saving || busy}
-          title={editMode ? "Done editing" : "Edit workflow steps"}
-        >
-          {editMode ? "Done" : "Edit"}
-        </button>
-      </div>
-      <div className="mb-5"><p className="mt-1 text-xs text-muted">{steps.filter(s => s.status === "completed").length} of {steps.length} steps completed</p></div>
-      {error && <p role="alert" className="mb-3 rounded-md bg-red-50 p-2 text-xs text-red-700">{error}</p>}
-      {removeKey && <div className="mb-3 rounded-md border border-line bg-white p-3"><p className="text-xs">Remove this step from the workflow?</p><div className="mt-3 flex gap-3"><button disabled={saving} className="text-xs text-red-700" onClick={async () => { await handleRemoveStep(removeKey); setRemoveKey(null); }}>Remove step</button><button className="text-xs text-muted" onClick={() => setRemoveKey(null)}>Cancel</button></div></div>}
-      <div ref={listRef} className="workspace-scroll min-h-0 flex-1 overflow-y-auto">
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragEnd={handleDragEnd}
-      >
-        <SortableContext
-          items={displaySteps.map(s => s.step_key)}
-          strategy={verticalListSortingStrategy}
-        >
-          <div className="space-y-1">
-            {displaySteps.map((step, idx) => (
-              <SortableStep
-                key={step.step_key}
-                step={step}
-                idx={idx}
-                isActive={activeStep === step.step_key}
-                isEditing={editMode}
-                busy={saving || busy}
-                onSelect={() => setActiveStep(step.step_key)}
-                onRemove={() => setRemoveKey(step.step_key)}
-              />
-            ))}
-          </div>
-        </SortableContext>
-      </DndContext>
-      </div>
-      {editMode && !showAddList && (
-        <button
-          className="mt-1 flex items-center gap-1 rounded-lg border border-dashed border-line px-2.5 py-1.5 text-xs text-muted hover:text-ink hover:bg-white/50 transition"
-          onClick={() => setShowAddList(true)}
-        >
-          <Plus className="h-3 w-3" /> Add step
-        </button>
-      )}
-      {editMode && showAddList && (
-        <div className="mt-1 space-y-1 rounded-lg border border-line bg-white/70 p-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted uppercase tracking-wider">Available steps</span>
-            <button aria-label="Close available steps" className="text-muted hover:text-ink" onClick={() => setShowAddList(false)}>
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-          {availableSteps.length === 0 ? (
-            <div className="py-2 text-center text-xs text-muted">All template steps are already added.</div>
-          ) : (
-            <div className="max-h-48 space-y-0.5 overflow-y-auto">
-              {availableSteps.map(s => (
-                <button
-                  key={s.step_key}
-                  className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs text-ink hover:bg-accent/10 transition"
-                  onClick={() => handleAddStep(s.step_key, s.label)}
-                  disabled={saving}
-                >
-                  <Plus className="h-3 w-3 shrink-0 text-muted" />
-                  <span className="truncate">{s.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
+        <span className="mr-auto text-xs tabular-nums text-muted" title={`${completed} of ${steps.length} steps done`}><span className="font-semibold text-ink">{completed}</span>/{steps.length}<span className="sr-only"> steps done</span></span>
+        <button className="flex min-h-8 shrink-0 items-center gap-1 rounded px-1 text-xs text-muted hover:bg-stonepanel hover:text-ink" disabled={saving || busy} onClick={event => openEditor(event.currentTarget, true)}><Plus size={13}/>Add step</button>
+        <button className="flex min-h-8 min-w-8 shrink-0 items-center justify-center rounded text-muted hover:bg-stonepanel hover:text-ink" aria-label="Edit workflow" title="Edit workflow" disabled={saving || busy} onClick={event => openEditor(event.currentTarget)}><Pencil size={14}/></button>
+        <div role="progressbar" aria-label="Workflow progress" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={completed} aria-valuetext={`${completed} of ${steps.length} steps done`} className="absolute inset-x-0 bottom-0 h-1 bg-line">
+          <div className="h-full bg-accent transition-[width]" style={{ width: `${steps.length ? completed / steps.length * 100 : 0}%` }}/>
         </div>
-      )}
-      {saving && !showAddList && (
-        <div className="mt-1 text-xs text-muted animate-pulse">Saving…</div>
-      )}
-      {current && !editMode && (
-        <div className="shrink-0 space-y-3 border-t border-line pt-4">
-          <p className="truncate text-xs font-medium" title={current.label}>{current.label} <span className="font-normal text-muted">· {statusLabels[current.status]}</span></p>
-          {onOpenWorkspace && <button className="studio-button-secondary min-h-11 w-full text-xs xl:hidden" onClick={onOpenWorkspace}>Open step workspace</button>}
-          {current.status !== "completed" && current.status !== "skipped" && (
-            <details className="text-sm"><summary className="min-h-10 cursor-pointer py-2 text-muted">Step details</summary><div className="grid gap-3 pt-2" aria-label={`Plan for ${current.label}`}>
-              <label className="min-w-0 text-[11px] text-muted">Owner
-                <select aria-label="Step owner" className="input mt-1 w-full px-2 py-1 text-xs" disabled={planSaving || busy}
-                  value={current.assignee_id ?? ""}
-                  onChange={e => savePlan(current.step_key, { assignee_id: e.target.value ? Number(e.target.value) : null })}>
-                  <option value="">Unassigned</option>
-                  {members.map(m => <option key={m.id} value={m.id}>{m.name || m.email}</option>)}
-                </select>
-              </label>
-              <label className="min-w-0 text-[11px] text-muted">Due
-                <input aria-label="Step due date" type="date" className="input mt-1 w-full px-2 py-1 text-xs" disabled={planSaving || busy}
-                  value={current.due_date || ""}
-                  onChange={e => savePlan(current.step_key, { due_date: e.target.value || null })} />
-              </label>
-            </div></details>
-          )}
-          {current.status === "blocked" && (
-            <>
-              <div className="rounded-lg bg-white/50 p-2 text-xs leading-relaxed text-muted">
-                Start this step alongside the current work.
-              </div>
-              <button className="studio-button-secondary w-full py-1.5 text-xs" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "active")}>Start this step now</button>
-            </>
-          )}
-          {(current.status === "active" || current.status === "in_progress") && (
-            <>
-              <div className="rounded-lg bg-white/50 p-2 text-xs leading-relaxed text-muted">
-                {current.status === "in_progress" ? "Working in parallel" : nextStep ? `Next: ${nextStep.label}` : "Final step"}
-              </div>
-              <button className="studio-button w-full text-xs py-1.5" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "completed")}>{busy ? "Completing…" : current.status === "active" ? "Complete step" : "Complete step"}</button>
-              <button className="w-full text-xs text-muted hover:text-ink" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "skipped")}>Skip step</button>
-            </>
-          )}
+      </div>
+      {error && !editMode && <p role="alert" className="m-2 rounded-md bg-red-50 p-2 text-xs text-red-700">{error}</p>}
+      <div ref={listRef} className="workspace-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 py-1">
+        {steps.map((step, index) => <div key={step.step_key} data-step-key={step.step_key} className="relative">
+          {index > 0 && <span aria-hidden="true" className={`absolute left-[19px] top-0 h-1/2 w-0.5 ${isDone(steps[index - 1].status) ? "bg-accent" : "bg-line"}`}/>}
+          {index < steps.length - 1 && <span aria-hidden="true" className={`absolute bottom-0 left-[19px] h-1/2 w-0.5 ${isDone(step.status) ? "bg-accent" : "bg-line"}`}/>}
+          <button onClick={() => setActiveStep(step.step_key)} aria-current={activeStep === step.step_key ? "step" : undefined} title={step.label}
+            className={`workflow-step ${activeStep === step.step_key ? "border-accent bg-stonepanel font-medium text-ink" : `border-transparent ${isDone(step.status) ? "text-muted" : step.status === "active" || step.status === "in_progress" ? "font-medium text-ink" : "text-ink/80"} hover:bg-stonepanel/70 hover:text-ink`}`}>
+            <StepNode status={step.status} number={index + 1}/>
+            <span className="sr-only">{String(index + 1).padStart(2, "0")}</span>
+            <span className="min-w-0 flex-1 truncate text-left leading-5">{step.label}
+              {(step.assignee_name || step.due_date) && step.status !== "completed" && step.status !== "skipped" && <span className="block truncate text-xs font-normal text-muted">{[step.assignee_name?.split(/[\s@]/)[0], step.due_date && formatDue(step.due_date)].filter(Boolean).join(" · ")}</span>}
+            </span>
+            <span className="sr-only">{statusLabels[step.status]}</span>
+          </button>
+        </div>)}
+      </div>
+      {current && <div className="shrink-0 border-t border-line p-2">
+        <details className="group text-xs">
+          <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 rounded px-2 text-muted hover:bg-stonepanel [&::-webkit-details-marker]:hidden"><span>Step details</span><span className="ml-auto text-xs">{statusLabels[current.status]}</span><ChevronDown size={12} className="transition-transform group-open:rotate-180"/></summary>
+          <div className="grid gap-3 px-2 pb-3 pt-2" aria-label={`Plan for ${current.label}`}>
+            <p className="font-medium text-ink">{current.label}</p>
+            {current.status !== "completed" && current.status !== "skipped" && <>
+              <label className="text-xs text-muted">Owner<select aria-label="Step owner" className="input mt-1 px-2 py-1 text-xs" disabled={planSaving || busy} value={current.assignee_id ?? ""} onChange={event => void savePlan(current.step_key, { assignee_id: event.target.value ? Number(event.target.value) : null })}><option value="">Unassigned</option>{members.map(member => <option key={member.id} value={member.id}>{member.name || member.email}</option>)}</select></label>
+              <label className="text-xs text-muted">Due<input aria-label="Step due date" type="date" className="input mt-1 px-2 py-1 text-xs" disabled={planSaving || busy} value={current.due_date || ""} onChange={event => void savePlan(current.step_key, { due_date: event.target.value || null })}/></label>
+            </>}
+            {current.status === "blocked" && <p className="leading-5 text-muted">Start this step alongside the current work.</p>}
+          </div>
+        </details>
+        {onOpenWorkspace && <button className="studio-button-secondary mt-1 min-h-11 w-full text-xs" onClick={onOpenWorkspace}>Open step workspace</button>}
+        <div className="mt-1 flex items-center gap-1">
+          {current.status === "blocked" && <button className="workflow-primary flex-1" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "active")}>Start this step now</button>}
+          {(current.status === "active" || current.status === "in_progress") && <button className="workflow-primary flex-1" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "completed")}>{busy ? "Completing…" : "Complete step"}</button>}
+          {(current.status === "active" || current.status === "in_progress") && <DropdownMenu><DropdownMenuTrigger asChild><button aria-label="Step actions" title="Step actions" className="flex min-h-9 min-w-9 items-center justify-center rounded-md border border-line bg-white text-muted hover:bg-stonepanel" disabled={busy || saving}><ChevronDown size={14}/></button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => onStatusChange(current.step_key, "skipped")}>Skip step</DropdownMenuItem></DropdownMenuContent></DropdownMenu>}
         </div>
-      )}
+      </div>}
     </aside>
-  );
+    <Dialog open={editMode} onOpenChange={open => { if (!operation.current) setEditMode(open); }}>
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4 sm:max-w-2xl sm:p-6" onCloseAutoFocus={event => { event.preventDefault(); returnFocus.current?.focus(); }} onEscapeKeyDown={event => { if (operation.current) event.preventDefault(); }} onPointerDownOutside={event => { if (operation.current) event.preventDefault(); }}>
+        <DialogHeader className="pr-8 text-left"><DialogTitle>Edit workflow</DialogTitle><DialogDescription>Drag steps or use the arrows. Changes save automatically.</DialogDescription></DialogHeader>
+        {error && <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-700">{error}</p>}
+        {removeKey && <div className="rounded-md border border-line bg-paper p-3 text-sm"><p>Remove this step from the workflow?</p><div className="mt-2 flex gap-3"><button ref={removeConfirm} disabled={saving} className="min-h-9 text-red-700" onClick={() => void handleRemoveStep(removeKey)}>Remove step</button><button disabled={saving} className="min-h-9 text-muted" onClick={() => setRemoveKey(null)}>Cancel</button></div></div>}
+        <div className="workspace-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={localSteps.map(step => step.step_key)} strategy={verticalListSortingStrategy}>
+              {localSteps.map((step, index) => <SortableStep key={step.step_key} step={step} index={index} count={localSteps.length} selected={activeStep === step.step_key} busy={saving || busy} onMove={direction => void saveOrder(arrayMove(localSteps, index, index + direction))} onRemove={() => setRemoveKey(step.step_key)}/>)}
+            </SortableContext>
+          </DndContext>
+        </div>
+        {showAddList && <div className="workspace-scroll max-h-[45dvh] shrink-0 space-y-3 overflow-y-auto rounded-md border border-line bg-paper p-3">
+          <div className="flex items-center justify-between"><p className="text-sm font-medium">Add a step</p><button aria-label="Close available steps" className="flex min-h-8 min-w-8 items-center justify-center rounded text-muted" disabled={saving} onClick={() => setShowAddList(false)}><X size={14}/></button></div>
+          <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); const label = stepName.trim(); if (label) void handleAddStep(createWorkflowStepKey(label), label); }}>
+            <label className="label min-w-0 flex-1">Step name<input autoFocus required maxLength={255} className="input mt-1" placeholder="e.g. Client workshop" value={stepName} onChange={event => setStepName(event.target.value)} disabled={saving || busy}/></label>
+            <button className="studio-button px-3 text-xs" disabled={saving || busy || !stepName.trim()}>{saving ? "Saving…" : "Create step"}</button>
+          </form>
+          {availableLoading ? <p className="text-xs text-muted">Loading template steps…</p> : availableError ? <p className="text-xs text-muted">{availableError} <button className="underline" onClick={() => void fetchAvailableSteps()}>Retry</button></p> : availableSteps.length > 0 && <details className="text-xs text-muted"><summary className="min-h-8 cursor-pointer py-2">Choose a template step</summary><div className="flex flex-wrap gap-1">{availableSteps.map(step => <button key={step.step_key} className="flex min-h-9 items-center gap-1 rounded-md border border-line bg-white px-2" disabled={saving || busy} onClick={() => void handleAddStep(step.step_key, step.label)}><Plus size={12}/>{step.label}</button>)}</div></details>}
+        </div>}
+        <div className="flex shrink-0 items-center justify-between gap-2 pt-1">
+          {!showAddList ? <button className="studio-button-secondary min-h-10 px-3 text-xs" disabled={saving || busy} onClick={() => { setShowAddList(true); void fetchAvailableSteps(); }}><Plus size={14}/>Add step</button> : <span/>}
+          <span role="status" className="min-w-0 flex-1 truncate text-right text-xs text-muted">{saving ? "Saving…" : notice}</span>
+          <button className="studio-button min-h-10 px-4 text-xs" disabled={saving} onClick={() => setEditMode(false)}>Done</button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>;
 }
