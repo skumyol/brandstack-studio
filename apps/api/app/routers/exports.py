@@ -9,6 +9,7 @@ from app.models import OutputDocument, User
 from app.routers.projects import ensure_owner
 from app.services.deck import build_deck_json, validate_deck
 from app.services.exports import export_docx, export_pptx
+from app.services.pdf_export import export_pdf
 from app.services.idml_export import export_idml
 from app.services.indesign import generate_idjs
 
@@ -49,6 +50,12 @@ def export_docx_file(project_id: int, db: Session = Depends(get_db), user: User 
     project = ensure_owner(project_id, db, user)
     content = export_docx(project, _outputs(project_id, db))
     return Response(content=content, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers={"Content-Disposition": _download_header(project.name, "export", "docx")})
+
+@router.post("/pdf")
+def export_pdf_file(project_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    project = ensure_owner(project_id, db, user)
+    content = export_pdf(project, _outputs(project_id, db))
+    return Response(content=content, media_type="application/pdf", headers={"Content-Disposition": _download_header(project.name, "export", "pdf")})
 
 @router.post("/idml")
 def export_idml_file(project_id: int, template: str = "strategy_deck", visual_style: str = "editorial_minimal", db: Session = Depends(get_db), user: User = Depends(get_current_user)):
