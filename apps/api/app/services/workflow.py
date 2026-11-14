@@ -18,6 +18,10 @@ def ordered_steps(project: Project) -> list[WorkflowStep]:
     return sorted(project.workflow_steps, key=lambda step: step.order_index)
 
 
+def workflow_step_label(project: Project, step_key: str) -> str:
+    return next((step.label for step in project.workflow_steps if step.step_key == step_key), "")
+
+
 def ensure_workflow_rows(project: Project) -> None:
     existing = {step.step_key for step in project.workflow_steps}
     for index, (key, label) in enumerate(get_workflow_steps(project.project_type)):

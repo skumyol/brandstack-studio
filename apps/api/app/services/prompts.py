@@ -453,7 +453,7 @@ def build_brainstorm_prompt(project_name: str, project_type: str, user_message: 
     messages.append({"role": "user", "content": user_message})
     return messages
 
-def build_chat_prompt(project_name: str, project_type: str, brief: str, agent: str, workflow_step: str, user_message: str, recent_outputs: str = "", brainstorm_context: str = "", chat_history: list[dict] = None, full_context: str = "", step_override: str = "") -> list[dict]:
+def build_chat_prompt(project_name: str, project_type: str, brief: str, agent: str, workflow_step: str, user_message: str, recent_outputs: str = "", brainstorm_context: str = "", chat_history: list[dict] = None, full_context: str = "", step_override: str = "", step_label: str = "") -> list[dict]:
     """Assemble the chat system prompt.
 
     Layers, most general first: master prompt (principles, house style, response
@@ -462,7 +462,7 @@ def build_chat_prompt(project_name: str, project_type: str, brief: str, agent: s
     """
     agent_instruction = AGENTS.get(agent, AGENTS["brand_strategist"])
     step_instruction = STEP_INSTRUCTIONS.get(workflow_step, "Help with this branding task.")
-    step_label = dict(WORKFLOW_STEPS).get(workflow_step, workflow_step.replace("_", " ").title())
+    step_label = step_label or dict(WORKFLOW_STEPS).get(workflow_step, workflow_step.replace("_", " ").title())
     playbook = load_step_playbook(workflow_step) or step_instruction
     system = (
         _load_master_prompt()

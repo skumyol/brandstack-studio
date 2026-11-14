@@ -35,6 +35,7 @@ from app.services.prompts import (
     validate_critique_scores,
 )
 from app.services.prompt_overrides import get_active_step_override
+from app.services.workflow import workflow_step_label
 from app.services.tools import TOOL_DEFINITIONS, execute_tool, MAX_TOOL_ITERATIONS, wants_tools, with_tool_results
 from app.services.hermes_bridge import HermesBridge, HermesDisabledError, HermesError
 from app.core.config import get_settings
@@ -161,6 +162,7 @@ async def chat_node(state: dict) -> dict:
             state["user_message"],
             full_context=state.get("context_text", ""),
             step_override=get_active_step_override(db, state.get("user_id"), state["workflow_step"]),
+            step_label=workflow_step_label(project, state["workflow_step"]),
             chat_history=chat_history,
         )
 
@@ -512,6 +514,7 @@ async def regenerate_node(state: dict) -> dict:
             state["user_message"],
             full_context=state.get("context_text", ""),
             step_override=get_active_step_override(db, state.get("user_id"), state["workflow_step"]),
+            step_label=workflow_step_label(project, state["workflow_step"]),
             chat_history=chat_history,
         )
 
@@ -711,6 +714,7 @@ async def multimodal_node(state: dict) -> dict:
             user_message,
             full_context=state.get("context_text", ""),
             step_override=get_active_step_override(db, state.get("user_id"), state["workflow_step"]),
+            step_label=workflow_step_label(project, state["workflow_step"]),
             chat_history=chat_history,
         )
 
@@ -828,6 +832,7 @@ async def hermes_node(state: dict) -> dict:
             state["user_message"],
             full_context=state.get("context_text", ""),
             step_override=get_active_step_override(db, state.get("user_id"), state["workflow_step"]),
+            step_label=workflow_step_label(project, state["workflow_step"]),
             chat_history=chat_history,
         )
 

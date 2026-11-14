@@ -9,6 +9,7 @@ from app.services.model_router import ModelRouter
 from app.services.model_routing import classify_turn, resolve_model
 from app.services.prompts import build_chat_prompt, get_temperature
 from app.services.prompt_overrides import get_active_step_override
+from app.services.workflow import workflow_step_label
 from app.services.context_retrieval import retrieve_project_context, context_to_prompt_sections
 from datetime import datetime, timezone
 
@@ -127,7 +128,7 @@ async def chat(project_id: int, payload: ChatRequest, db: Session = Depends(get_
     db.add(ChatMessage(project_id=project.id, user_id=user.id, role="user", content=payload.message, provider=payload.provider, model=payload.model, agent=payload.agent, workflow_step=payload.workflow_step, thread_id=payload.thread_id))
     db.commit()
 
-    messages = build_chat_prompt(project.name, project.project_type, brief, payload.agent, payload.workflow_step, payload.message, full_context=full_context, chat_history=ctx["chat_history"], step_override=get_active_step_override(db, user.id, payload.workflow_step))
+    messages = build_chat_prompt(project.name, project.project_type, brief, payload.agent, payload.workflow_step, payload.message, full_context=full_context, chat_history=ctx["chat_history"], step_override=get_active_step_override(db, user.id, payload.workflow_step), step_label=workflow_step_label(project, payload.workflow_step))
     temp = get_temperature(payload.workflow_step)
     router = ModelRouter(db, user)
     provider, model = resolve_model(
