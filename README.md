@@ -1,6 +1,18 @@
 # BrandStack Studio
 
-A full-stack starter repo for a specialized AI workspace for brand strategists.
+BrandStack Studio is an AI-assisted workspace for managing branding projects from the brief through strategy, client review, and deliverable handover. The product is workflow-first: conversations support project steps, and useful work is saved as versioned outputs.
+
+**Project managers: start with the [Project Manager README](PROJECT_MANAGER_README.md).** It covers onboarding, responsibilities, planning, review states, client sharing, delivery, and release readiness without requiring a development setup.
+
+| You need to… | Start here |
+| --- | --- |
+| Run a project or prepare a client handover | [Project Manager README](PROJECT_MANAGER_README.md) |
+| Understand the user journey in more detail | [User flow](docs/user-flow.md) |
+| Install and run the application locally | [Local setup](#local-setup) below |
+| Coordinate deployment and delivery acceptance | [Release checklist](docs/release-checklist.md) |
+| Understand the current visual system | [Design system](DESIGN.md) |
+
+The technical feature inventory and developer instructions follow. Release readiness depends on the target environment and the evidence recorded for the version being delivered.
 
 BrandStack Studio includes:
 - FastAPI backend

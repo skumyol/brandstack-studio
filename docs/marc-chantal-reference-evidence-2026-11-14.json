@@ -1,0 +1,465 @@
+{
+  "source_file": "/Users/skumyol/Desktop/Marc & Chantal | Branding Agency & Artisans of Change.pdf",
+  "sha256": "df0eeee813cd9bc2292df9b7ae8261e351dd4c188c09b95fc4722097234b6a85",
+  "pages": 3,
+  "capture_note": "Safari print export; font and vector values describe the PDF, not confirmed website CSS. Browser print headers/footers excluded.",
+  "page_measurements": [
+    {
+      "page": 1,
+      "width_pdf_pt": 595.2755737304688,
+      "height_pdf_pt": 841.8897705078125,
+      "text": [
+        {
+          "text": "Branding Agency & Artisans of Change",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 12.4033,
+          "color_pdf_rgb": "#973E00",
+          "bbox_pdf_pt": [
+            68.741,
+            493.81,
+            274.735,
+            506.214
+          ]
+        },
+        {
+          "text": "Brands we worked with",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 12.4033,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            588.526,
+            194.173,
+            600.93
+          ]
+        },
+        {
+          "text": "EN",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            410.062,
+            67.257,
+            420.191,
+            76.463
+          ]
+        },
+        {
+          "text": "EN",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            410.266,
+            67.257,
+            420.395,
+            76.463
+          ]
+        },
+        {
+          "text": "EN",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            410.266,
+            67.257,
+            420.395,
+            76.463
+          ]
+        },
+        {
+          "text": "EN",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            410.47,
+            67.257,
+            420.599,
+            76.463
+          ]
+        },
+        {
+          "text": "中",
+          "font": "PingFangHK-Semibold",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            432.236,
+            67.851,
+            439.565,
+            76.162
+          ]
+        },
+        {
+          "text": "日",
+          "font": "HiraginoSans-W7",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            451.551,
+            65.975,
+            458.881,
+            78.09
+          ]
+        },
+        {
+          "text": "menu",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 9.0206,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            483.822,
+            66.695,
+            506.106,
+            75.716
+          ]
+        }
+      ],
+      "vector_fill_colors_pdf_rgb": [
+        "#000000",
+        "#666666",
+        "#EB6100",
+        "#FFFFFF"
+      ]
+    },
+    {
+      "page": 2,
+      "width_pdf_pt": 595.2755737304688,
+      "height_pdf_pt": 841.8897705078125,
+      "text": [
+        {
+          "text": "Insight",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 12.4033,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            328.621,
+            105.841,
+            341.024
+          ]
+        },
+        {
+          "text": "News and Press",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 12.4033,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            653.362,
+            151.429,
+            665.765
+          ]
+        },
+        {
+          "text": "Art",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            395.596,
+            375.084,
+            406.603,
+            384.29
+          ]
+        },
+        {
+          "text": "Creativity",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            416.429,
+            375.084,
+            450.523,
+            384.29
+          ]
+        },
+        {
+          "text": "Culture",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            460.352,
+            375.084,
+            486.173,
+            384.29
+          ]
+        },
+        {
+          "text": "Design",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            496.002,
+            375.084,
+            519.892,
+            384.29
+          ]
+        },
+        {
+          "text": "A look at the forces behin",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 12.4033,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            395.596,
+            355.683,
+            530.473,
+            368.086
+          ]
+        },
+        {
+          "text": "/",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            409.986,
+            375.084,
+            413.043,
+            384.29
+          ]
+        },
+        {
+          "text": "/",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            453.906,
+            375.084,
+            456.963,
+            384.29
+          ]
+        },
+        {
+          "text": "/",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            489.558,
+            375.084,
+            492.615,
+            384.29
+          ]
+        },
+        {
+          "text": "/",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            523.269,
+            375.084,
+            526.326,
+            384.29
+          ]
+        }
+      ],
+      "vector_fill_colors_pdf_rgb": [
+        "#000000",
+        "#FFFFFF"
+      ]
+    },
+    {
+      "page": 3,
+      "width_pdf_pt": 595.2755737304688,
+      "height_pdf_pt": 841.8897705078125,
+      "text": [
+        {
+          "text": "Yidan Center",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 9.0206,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            456.271,
+            119.399,
+            465.292
+          ]
+        },
+        {
+          "text": "2025/10",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            472.619,
+            98.478,
+            481.825
+          ]
+        },
+        {
+          "text": "St. Regis Red Sea",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 9.0206,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            226.971,
+            456.271,
+            293.617,
+            465.292
+          ]
+        },
+        {
+          "text": "2024/07",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            226.971,
+            472.619,
+            258.264,
+            481.825
+          ]
+        },
+        {
+          "text": "Ta’aktana, a Luxury Collection",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 9.0206,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            385.201,
+            456.271,
+            503.01,
+            465.292
+          ]
+        },
+        {
+          "text": "Resort, Labuan Bajo",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 9.0206,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            385.201,
+            469.802,
+            462.914,
+            478.823
+          ]
+        },
+        {
+          "text": "2022/06",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            385.201,
+            486.15,
+            416.712,
+            495.356
+          ]
+        },
+        {
+          "text": "Add Insight to your inbox.",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 12.4033,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            573.304,
+            207.093,
+            585.707
+          ]
+        },
+        {
+          "text": "Register to receive email updates on our latest",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            591.578,
+            234.095,
+            600.783
+          ]
+        },
+        {
+          "text": "programmes, news and o!ers.",
+          "font": "MerriweatherSans-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            602.854,
+            176.328,
+            612.059
+          ]
+        },
+        {
+          "text": "Your Email",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 9.0206,
+          "color_pdf_rgb": "#555555",
+          "bbox_pdf_pt": [
+            68.741,
+            619.205,
+            111.263,
+            628.226
+          ]
+        },
+        {
+          "text": "Submit",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 9.0206,
+          "color_pdf_rgb": "#4A4A4A",
+          "bbox_pdf_pt": [
+            221.485,
+            619.205,
+            249.616,
+            628.226
+          ]
+        },
+        {
+          "text": "Marc & Chantal © Copyright2026 . All Rights Reserved. ",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            729.261,
+            245.971,
+            736.59
+          ]
+        },
+        {
+          "text": "Terms and Conditions | Privacy",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            257.245,
+            729.261,
+            356.557,
+            736.59
+          ]
+        },
+        {
+          "text": "Policy",
+          "font": "CharterITCStd-Regular",
+          "size_pdf_pt": 7.3292,
+          "color_pdf_rgb": "#000000",
+          "bbox_pdf_pt": [
+            68.741,
+            740.536,
+            87.676,
+            747.866
+          ]
+        }
+      ],
+      "vector_fill_colors_pdf_rgb": [
+        "#000000",
+        "#C4C4C4",
+        "#EEEEEE",
+        "#FFFFFF"
+      ]
+    }
+  ]
+}

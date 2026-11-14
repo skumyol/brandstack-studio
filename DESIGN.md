@@ -4,17 +4,18 @@ BrandStack is a working environment for brand strategists. The interface should 
 
 ## Direction
 
-Warm paper, deep green ink, editorial serif headings, and precise functional controls. Use contrast and spacing to establish hierarchy. Avoid decorative gradients, oversized pills, frosted surfaces, and competing accent colors.
+White surfaces, near-black text, Charter editorial headings, and Merriweather Sans functional typography. The direction follows the user's Marc & Chantal PDF reference: orange identity details, pale pink, fine rules, and flat surfaces. Use original orange/coral/pink gradients on entry and authentication introductions. Keep strategy documents, forms, and conversations on solid surfaces. Avoid oversized pills, frosted surfaces, and competing accent colors. Reference evidence and adaptations are documented in `docs/marc-chantal-reference-study-2026-11-14.md`.
 
 ## Foundations
 
-- Paper: `#F7F7F2`; panels: `#EEEFE8`; white for work surfaces.
-- Ink: `#202D28`; secondary text: `#666D65`; rules: `#DCDFD5`; accent: `#365B47`.
-- Display typography: Georgia, with Times New Roman fallback. Use on page introductions and designed empty states, not form labels or data.
-- Functional typography: Arial, Helvetica, sans-serif. Main content 14–16px; supporting labels at least 12px. Mobile inputs use 16px to avoid browser zoom.
+- Canvas and surfaces: `#FFFFFF`; selected/quiet surface: `#FFF3EC`.
+- Ink: `#111111`; secondary text: `#555555`; quiet rules: `#EEEEEE`; control boundaries: `#767676`.
+- Brand orange: `#EB6100`; pink: `#FFB5EF`. Use orange for identity artwork and decorative detail. Rust `#973E00` is the accessible text, focus, and selection-marker accent. Primary controls are near-black with white text. Orange on white does not meet normal-text contrast, so use rust for links.
+- Editorial typography: self-hosted Bitstream Charter, with Georgia fallback. It is a documented substitute for the PDF's ITC edition. Use regular-weight page titles, document headings, introductions, and designed empty states; retain actual bold and italic font faces for emphasized text. Page titles are 26–32px; output titles 28–36px; document sections 20–24px. Keep the workspace project header compact.
+- Functional typography: self-hosted Merriweather Sans, with Arial/Helvetica fallback, using complete normal and italic variable fonts. Main content 14–16px; supporting labels at least 12px. Mobile inputs use 16px to avoid browser zoom. Font sources and licenses are recorded in `apps/web/app/fonts/README.md` and `apps/web/licenses/`.
 - Spacing: 4px base. Prefer 8, 12, 16, 24, 32, 40, 48px.
-- Corners: 6px for controls, 8px for surfaces. Progress indicators and status badges may be round.
-- Shadows: subtle surface separation only. Floating menus can use a stronger shadow.
+- Corners: 2px for controls, 4px for surfaces and dialogs. Progress indicators and status badges may be round.
+- Shadows: none on normal cards or project rows; reserve shadows for floating overlays. Active project views use a rust underline; selected workflow steps use a pale orange surface and rust marker.
 
 ## Components
 
@@ -28,9 +29,11 @@ Use descriptive action labels. Every field needs an accessible name. Use visible
 
 ## Layout
 
-The project collection has a bounded reading width of 1240px. Each row identifies the project, client/market, current focus, and progress. Search and filter controls remain available when the result set is empty.
+The project collection has a bounded reading width of 1240px and fits the viewport. Use a single compact list with shared column labels, 64px desktop rows, and 88px mobile rows. Each row identifies the project, client/market, current focus, and progress. Size pagination to the available height; keep search, filters, and page controls visible. Reset pagination when searching, filtering, or sorting. New project and My work open in focused dialogs, with overdue work flagged on its trigger. Studio totals belong in a popover. Search and filter controls remain available when the result set is empty.
 
-The desktop workspace has a 232px workflow sidebar and a flexible main surface. Work, Brief, Outputs, and Sources have separate views. Below 1024px, workflow opens in a focused dialog. Keep conversation instances mounted when changing views; ongoing responses expose a reachable Stop action outside Work. Keep the composer and workflow completion controls reachable while their content scrolls. Use dynamic viewport height on mobile.
+The desktop workspace has a 256px workflow sidebar and a flexible main surface. Work, Brief, Outputs, and Sources have separate views. Use one 48px conversation toolbar for thinking modes, the selected step, and conversation controls. Show the step name once in the toolbar; avoid stacked title bars. Below 1024px, workflow opens in a focused dialog. Keep conversation instances mounted when changing views; ongoing responses expose a reachable Stop action outside Work. Switching thinking modes moves keyboard focus to the newly visible mode control. Keep the composer and workflow completion controls reachable while their content scrolls. Use dynamic viewport height on mobile.
+
+Keep Add step and Edit workflow visible in the workflow header. Default step rows are 32px on desktop with quiet selection and status indicators, and at least 44px for touch. Keep step details collapsed and completion in a compact fixed footer; secondary step actions belong in a menu. Create and reorder steps in a focused workflow editor with inline drag handles and move up/down buttons. Save changes immediately, restore the saved order after failures, preserve failed creation drafts, and return focus to the editor's trigger on close. Reusable workflow templates use named step rows with the same ordering controls.
 
 AI options belong in a popover, conversation management in a menu/history dialog, and detailed tool traces in a disclosure. Chat uses a readable 16px markdown surface, quiet user messages, short suggestions, visible attachment removal, and a sticky composer. Open outputs as full reading documents and exports in a focused dialog, with failures visible inside that dialog.
 
@@ -39,6 +42,8 @@ AI options belong in a popover, conversation management in a menu/history dialog
 Separate loading, empty, and failed states. Provide retry or a clear next action for failures. Optional statistics must never block the project collection. Preserve drafts when changing thinking modes and while saving. AI text must stream reliably across arbitrary network boundaries, and Stop must work before response headers arrive.
 
 Model selection is a searchable AI Elements dialog constrained to the viewport. Search receives focus on open; arrow keys and Enter select a model; Escape and selection return focus to the trigger. Honor reduced-motion preferences. Never reset a prompt independently of the send lifecycle, and never submit on IME composition Enter.
+
+Textareas wrap long references without horizontal scrollbars. Conversation inputs start at 56px and grow with their draft up to 160px, then scroll vertically. Recalculate their height when drafts change, hidden conversations reopen, or the available width changes. Keep composer tools on one row on small screens; use concise visible labels and preserve full accessible names. Align the composer and conversation reading edges.
 
 ## Client work and deliverables
 
