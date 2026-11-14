@@ -166,11 +166,11 @@ export default function SettingsPage() {
       <TopNav />
       <div className="page-container max-w-[960px]">
         <div className="label mb-4">Your studio</div>
-        <h1 className="display-title text-5xl sm:text-6xl">Set up your studio.</h1>
+        <h1 className="page-title">Set up your studio.</h1>
         <p className="mt-4 text-sm leading-6 text-muted">Client portal branding, AI provider keys, prompts, team access, and project defaults.</p><nav aria-label="Settings sections" className="sticky top-0 z-10 mt-6 flex flex-wrap gap-1 border-b border-line bg-paper py-3">{[["branding-title","Studio"],["provider-keys-title","AI connections"],["prompt-overrides-title","Prompts"],["team-section","Team"],["templates-title","Templates"],["styles-title","Deck styles"]].map(([id,label]) => <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center rounded-md px-3 text-sm text-muted hover:bg-stonepanel hover:text-ink">{label}</a>)}</nav>
 
         <section aria-labelledby="branding-title" className="studio-card mt-10 p-6 sm:p-8">
-          <h2 id="branding-title" className="text-xl font-medium">Client portal branding</h2>
+          <h2 id="branding-title" className="display-title text-2xl">Client portal branding</h2>
           <p className="mt-2 text-sm text-muted">Set the logo, colors, and welcome message clients see on review links.</p>
           {orgsLoading && <p role="status" className="mt-3 text-sm text-muted">Loading organizations…</p>}
           {orgsError && <p role="alert" className="mt-3 text-sm text-red-700">{orgsError} <button disabled={!!keyAction || !!brandingSaving} className="underline" onClick={retryLoad}>Retry loading organizations</button></p>}
@@ -208,7 +208,7 @@ export default function SettingsPage() {
         {selectedOrganization && <StudioDefaults key={`defaults:${selectedOrganization.id}`} orgId={selectedOrganization.id} orgName={selectedOrganization.name} canManage={selectedOrganization.can_manage !== false} />}
 
         <section aria-labelledby="provider-keys-title" className="mt-10 space-y-4">
-          <h2 id="provider-keys-title" className="text-xl font-medium">Provider keys</h2>
+          <h2 id="provider-keys-title" className="display-title text-2xl">Provider keys</h2>
           <p className="text-sm leading-6 text-muted">Add API keys for the AI providers you use. BrandStack encrypts each key before saving it.</p>
           {keysLoading && <p role="status" className="text-sm text-muted">Loading provider keys…</p>}
           {keysError && <p role="alert" className="text-sm text-red-700">{keysError} <button disabled={!!keyAction || !!brandingSaving} className="underline" onClick={retryLoad}>Retry loading provider keys</button></p>}

@@ -1,10 +1,12 @@
 "use client";
+import { humanize } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { MarkdownText } from "./MarkdownText";
-import { api, OutputDocument, OutputVersion, ApprovalRecordOut, askAIOnText } from "@/lib/api";
+import { api, OutputDocument, OutputVersion, ApprovalRecordOut, askAIOnText, responseError } from "@/lib/api";
 import { useState, useEffect, useRef } from "react";
-import { Sparkles } from "lucide-react";
+import { FileText, Sparkles } from "lucide-react";
+import { Card, CardHeader } from "@/components/ui/card";
 import { ClientFeedbackPanel } from "./ClientFeedbackPanel";
 import { DecisionLogPanel } from "./DecisionLogPanel";
 import { ExportHistoryList } from "./ExportHistoryList";
@@ -207,15 +209,18 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
       setVersions(result); setShowVersions(id);
     });
   }
-  async function exportFile(kind: "markdown" | "indesign" | "deck-json" | "docx" | "idml" | "pptx") {
+  async function exportFile(kind: "markdown" | "indesign" | "deck-json" | "docx" | "idml" | "pptx" | "pdf") {
     const qs = `?template=${exportTemplate}&visual_style=${visualStyle}`;
-    if (kind === "docx" || kind === "idml" || kind === "pptx") {
+    if (kind === "docx" || kind === "idml" || kind === "pptx" || kind === "pdf") {
       const res = await fetch(`${API_BASE}/projects/${projectId}/exports/${kind}${qs}`, { method: "POST", credentials: "include" });
-      if (!res.ok) { setError("Export failed"); return; }
+      if (!res.ok) {
+        if (kind === "pdf") throw await responseError(res);
+        setError("Export failed"); return;
+      }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      const filenames: Record<string, string> = { docx: "brandstack_export.docx", idml: "brandstack_deck.idml", pptx: "brandstack_deck.pptx" };
+      const filenames: Record<string, string> = { docx: "brandstack_export.docx", idml: "brandstack_deck.idml", pptx: "brandstack_deck.pptx", pdf: "brandstack_export.pdf" };
       a.href = url; a.download = filenames[kind]; a.click();
       URL.revokeObjectURL(url);
       setExportRevision(v => v + 1);
@@ -258,7 +263,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
       {error && !showExports && <p role="alert" className="mb-2 rounded-md bg-red-50 p-2 text-xs text-red-700">{error}</p>}
       {editNotice && <p role="status" className="mb-2 text-xs text-amber-700">{editNotice}</p>}
       {collabNotice && (
-        <div className="mb-2 rounded-md bg-accent/10 px-2 py-1 text-xs text-accent transition-opacity">
+        <div role="status" className="mb-2 rounded-md bg-accent/10 px-2 py-1 text-xs text-accent transition-opacity">
           {collabNotice}
         </div>
       )}
@@ -279,10 +284,11 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
               <option value="cultural_contemporary">Cultural</option>
             </select>
           </div>
-          <p className="my-3 text-xs leading-5 text-muted">Deck settings apply to JSON, PowerPoint, and InDesign. Word and Markdown include the full written strategy.</p>
+          <p className="my-3 text-xs leading-5 text-muted">Deck settings apply to JSON, PowerPoint, and InDesign. PDF, Word, and Markdown include the full written strategy.</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:markdown"]} onClick={() => void runAction("export:markdown", () => exportFile("markdown"))}>Markdown</button>
             <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:docx"]} onClick={() => void runAction("export:docx", () => exportFile("docx"))}>Word</button>
+            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:pdf"]} aria-busy={!!pending["export:pdf"]} onClick={() => void runAction("export:pdf", () => exportFile("pdf"))}>{pending["export:pdf"] ? "Preparing PDF…" : "PDF"}</button>
             <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:deck-json"]} onClick={() => void runAction("export:deck-json", () => exportFile("deck-json"))}>Deck JSON</button>
             <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:indesign"]} onClick={() => void runAction("export:indesign", () => exportFile("indesign"))}>InDesign script</button>
             <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:idml"]} onClick={() => void runAction("export:idml", () => exportFile("idml"))}>IDML</button>
@@ -305,7 +311,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
 
       <div className="workspace-scroll min-h-0 flex-1 space-y-4 overflow-y-auto">
         {filtered.map(output => (
-          <div key={output.id} className="rounded-lg border border-line bg-white p-4 sm:p-5">
+          <Card key={output.id} data-output-id={output.id} interactive className="p-4 sm:p-5">
             {editingId === output.id ? (
               <div className="space-y-1.5">
                 <input className="input text-xs" value={editTitle} aria-label="Output title" onChange={e => updateEdit({title:e.target.value})} />
@@ -315,7 +321,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                   <button disabled={pending[`save:${output.id}`] || askAILoading} className="studio-button text-xs px-2.5 py-1" onClick={() => void saveEdit(output.id)}>{pending[`save:${output.id}`] ? "Saving…" : "Save"}</button>
                   <button className="studio-button-secondary text-xs px-2.5 py-1" onClick={cancelEdit}>Cancel</button>
                   <div className="ml-auto flex items-center gap-1">
-                    <select className="input px-1.5 py-0.5 text-xs text-muted" value={askAIInstruction} onChange={e => setAskAIInstruction(e.target.value)}>
+                    <select className="input px-1.5 py-0.5 text-xs text-muted" aria-label="AI edit instruction" value={askAIInstruction} onChange={e => setAskAIInstruction(e.target.value)}>
                       <option value="improve">Improve</option>
                       <option value="expand">Expand</option>
                       <option value="shorten">Shorten</option>
@@ -358,23 +364,23 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
               </div>
             ) : (
               <>
-                <div className="flex items-center gap-1.5">
-                  <span className="min-w-0 flex-1 truncate text-xs uppercase tracking-wider text-muted">{output.output_type.replace(/_/g, " ")}</span>
-                  <select
-                    className={`rounded-md px-2 py-1 text-xs border-0 cursor-pointer ${statusClasses[output.status] || statusClasses.draft}`}
+                <CardHeader
+                  icon={<FileText size={16} />}
+                  title={<button className="min-h-8 text-left text-base font-semibold hover:text-accent" onClick={event => { readingTrigger.current = event.currentTarget; setReadingId(output.id); }}>{output.title}</button>}
+                  meta={<><span className="uppercase tracking-wider">{humanize(output.output_type)}</span><span aria-hidden="true">·</span><span>{["reviewed", "approved", "used_in_deck"].includes(output.status) ? "Visible in client review" : "Studio only"}{output.agent_id === "system_summary" ? " · Workflow summary" : ""}</span></>}
+                  actions={<select
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium border-0 cursor-pointer ${statusClasses[output.status] || statusClasses.draft}`}
                     aria-label={`Status for ${output.title}`}
                     disabled={pending[`status:${output.id}`]}
                     value={output.status}
                     onChange={e => updateStatus(output.id, e.target.value)}
                   >
-                    {statusOptions.map(s => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
-                  </select>
-                </div>
-                <button className="mt-2 block min-h-10 text-left text-base font-semibold hover:text-accent" onClick={event => { readingTrigger.current = event.currentTarget; setReadingId(output.id); }}>{output.title}</button>
-                <p className="mt-2 text-xs text-muted">{["reviewed", "approved", "used_in_deck"].includes(output.status) ? "Visible in client review" : "Studio only"}{output.agent_id === "system_summary" ? " · Workflow summary" : ""}</p>
-                <p className="mt-1 line-clamp-3 text-sm leading-6 text-muted">{output.content_markdown.replace(/^#{1,6}\s+/gm, "").replace(/[*_`]/g, "").replace(/^[-*]\s+/gm, "")} </p>
-                <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
-                  <select className="rounded border border-line bg-transparent px-1 text-xs text-muted" value={critiqueMode} onChange={e => setCritiqueMode(e.target.value)}>
+                    {statusOptions.map(s => <option key={s} value={s}>{humanize(s)}</option>)}
+                  </select>}
+                />
+                <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">{output.content_markdown.replace(/^#{1,6}\s+/gm, "").replace(/[*_`]/g, "").replace(/^[-*]\s+/gm, "")} </p>
+                <div className="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1 border-t border-line pt-2 text-xs [&>button]:flex [&>button]:min-h-8 [&>button]:items-center [&>button]:rounded-md [&>button]:px-2 [&>button:hover]:bg-stonepanel">
+                  <select className="min-h-8 rounded border border-line bg-transparent px-1 text-xs text-muted" aria-label="Critique mode" value={critiqueMode} onChange={e => setCritiqueMode(e.target.value)}>
                     <option value="red_team">Red team</option>
                     <option value="internal">Internal</option>
                   </select>
@@ -416,7 +422,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                       <div className="mb-2 flex flex-wrap gap-1">
                         {Object.entries(critiqueScores).map(([key, val]) => (
                           <span key={key} className={`rounded-full px-1.5 py-0.5 text-xs uppercase tracking-wider ${val === "Strong" ? "bg-emerald-500/20 text-emerald-300" : val === "Medium" ? "bg-amber-500/20 text-amber-300" : "bg-red-500/20 text-red-300"}`}>
-                            {key.replace(/_/g, " ")}: {val}
+                            {humanize(key)}: {val}
                           </span>
                         ))}
                       </div>
@@ -427,12 +433,12 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                 )}
               </>
             )}
-          </div>
+          </Card>
         ))}
         {filtered.length === 0 && <div className="rounded-lg border border-dashed border-line p-5"><h3 className="text-sm font-medium">{outputs.length ? "No outputs in this category" : "No saved outputs yet"}</h3><p className="mt-2 text-sm leading-6 text-muted">{outputs.length ? "Choose All to see every saved output." : "Save a chat or brainstorm reply as an output. Each output keeps its versions, reviews, and exports here."}</p>{outputs.length > 0 && <button className="mt-3 text-sm text-accent underline" onClick={() => setActiveTab("all")}>Show all outputs</button>}</div>}
       </div>
       </>}
-      <Dialog open={!!readingOutput} onOpenChange={open => { if (!open) setReadingId(null); }}><DialogContent onCloseAutoFocus={event => { event.preventDefault(); readingTrigger.current?.focus(); }} className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-4xl"><DialogHeader className="shrink-0 pr-8"><DialogTitle className="text-xl">{readingOutput?.title}</DialogTitle><DialogDescription>{readingOutput?.output_type.replace(/_/g," ")} · Version {readingOutput?.version} · {readingOutput && ["reviewed","approved","used_in_deck"].includes(readingOutput.status) ? "Visible in client review" : "Studio only"}</DialogDescription></DialogHeader><div className="workspace-scroll min-h-0 overflow-y-auto py-3"><MarkdownText content={readingOutput?.content_markdown || ""} className="client-prose mx-auto max-w-[72ch] text-base"/></div><div className="shrink-0 border-t border-line pt-4"><Button variant="outline" onClick={() => { if (readingOutput) startEdit(readingOutput); setReadingId(null); }}>Edit output</Button></div></DialogContent></Dialog>
+      <Dialog open={!!readingOutput} onOpenChange={open => { if (!open) setReadingId(null); }}><DialogContent onCloseAutoFocus={event => { event.preventDefault(); readingTrigger.current?.focus(); }} className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-4xl"><DialogHeader className="shrink-0 pr-8"><DialogTitle className="text-[28px] sm:text-[32px]">{readingOutput?.title}</DialogTitle><DialogDescription>{readingOutput?.output_type.replace(/_/g," ")} · Version {readingOutput?.version} · {readingOutput && ["reviewed","approved","used_in_deck"].includes(readingOutput.status) ? "Visible in client review" : "Studio only"}</DialogDescription></DialogHeader><div className="workspace-scroll min-h-0 overflow-y-auto py-3"><MarkdownText content={readingOutput?.content_markdown || ""} className="client-prose mx-auto max-w-[72ch] text-base"/></div><div className="shrink-0 border-t border-line pt-4"><Button variant="outline" onClick={() => { if (readingOutput) startEdit(readingOutput); setReadingId(null); }}>Edit output</Button></div></DialogContent></Dialog>
     </aside>
   );
 }

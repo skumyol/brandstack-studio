@@ -1,11 +1,12 @@
 "use client";
+import { humanize } from "@/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import {
   PromptTemplateOut, UsageStats, UsageRecord,
   listPromptTemplates, createPromptTemplate, updatePromptTemplate, deletePromptTemplate,
   getUsageStats, listUsageRecords,
 } from "@/lib/api";
-import { Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, Plus, Trash2, X } from "lucide-react";
 
 const STEP_KEYS: [string, string][] = [
   ["intake", "Project Intake"], ["context_analysis", "Context / Site Reading"], ["audience", "Audience & Persona Logic"],
@@ -144,7 +145,7 @@ export function AISettings() {
                 <article key={key} aria-label={`${keyLabel(key)} prompt override`} className="rounded-lg border border-line p-3">
                   <button className="flex w-full items-center justify-between gap-3 text-left" onClick={() => toggleExpanded(key)} aria-expanded={expanded}>
                     <span className="min-w-0"><span className="text-sm font-medium">{keyLabel(key)}</span><span className="ml-2 text-xs text-muted">{active ? `v${active.version} active` : "no active version"}</span></span>
-                    <span className="text-xs text-muted">{expanded ? "▲" : "▼"}</span>
+                    <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 text-muted transition-transform ${expanded ? "rotate-180" : ""}`} />
                   </button>
                   {expanded && (
                     <div className="mt-2 space-y-1 border-t border-line pt-2">
@@ -237,7 +238,7 @@ export function AISettings() {
                           <td className="py-1.5 pr-3 text-muted">{new Date(r.created_at).toLocaleDateString()}</td>
                           <td className="py-1.5 pr-3">{r.agent || "—"}</td>
                           <td className="max-w-[140px] truncate py-1.5 pr-3 text-muted">{r.model}</td>
-                          <td className="py-1.5 pr-3 capitalize text-muted">{r.workflow_step?.replace(/_/g, " ") || "—"}</td>
+                          <td className="py-1.5 pr-3 capitalize text-muted">{humanize(r.workflow_step) || "—"}</td>
                           <td className="py-1.5 pr-3 text-right tabular-nums">{(r.input_tokens + r.output_tokens).toLocaleString()}</td>
                           <td className="py-1.5 text-right tabular-nums">${(r.cost_estimate || 0).toFixed(4)}</td>
                         </tr>

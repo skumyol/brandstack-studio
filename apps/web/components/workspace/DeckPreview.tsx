@@ -1,4 +1,5 @@
 "use client";
+import { humanize } from "@/lib/utils";
 import { useEffect, useState, useRef } from "react";
 import { api } from "@/lib/api";
 import { PanelsTopLeft } from "lucide-react";
@@ -177,10 +178,11 @@ export function DeckPreview({ projectId, compact = false }: { projectId: number;
               onDragOver={(e) => editMode && handleDragOver(e, i)}
               onDrop={() => editMode && handleDrop()}
             >
-              <div className="text-xs uppercase tracking-[0.2em] text-muted">{(slide.type || slide.slide_type)?.replace(/_/g, " ")}</div>
+              <div className="text-xs uppercase tracking-[0.2em] text-muted">{humanize((slide.type || slide.slide_type))}</div>
               {editMode ? (
                 <input
-                  className="mt-4 w-full bg-transparent text-3xl font-semibold leading-tight outline-none focus:bg-stonepanel/30 rounded px-1 -mx-1"
+                  aria-label={`Slide ${i + 1} title`}
+                  className="mt-4 w-full bg-transparent text-3xl font-semibold leading-tight outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:bg-stonepanel/30 rounded px-1 -mx-1"
                   value={slide.title}
                   onChange={e => updateSlide(i, "title", e.target.value)}
                 />
@@ -188,7 +190,7 @@ export function DeckPreview({ projectId, compact = false }: { projectId: number;
                 <h2 className="mt-4 text-3xl font-semibold leading-tight">{slide.title}</h2>
               )}
               {slide.subtitle && (editMode ? (
-                <input className="mt-2 w-full bg-transparent text-lg text-muted outline-none focus:bg-stonepanel/30 rounded px-1 -mx-1" value={slide.subtitle} onChange={e => updateSlide(i, "subtitle", e.target.value)} />
+                <input aria-label={`Slide ${i + 1} subtitle`} className="mt-2 w-full bg-transparent text-lg text-muted outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:bg-stonepanel/30 rounded px-1 -mx-1" value={slide.subtitle} onChange={e => updateSlide(i, "subtitle", e.target.value)} />
               ) : (
                 <p className="mt-2 text-lg text-muted">{slide.subtitle}</p>
               ))}
@@ -199,8 +201,8 @@ export function DeckPreview({ projectId, compact = false }: { projectId: number;
                       <span>—</span>
                       {editMode ? (
                         <div className="flex flex-1 items-start gap-1">
-                          <input className="flex-1 bg-transparent outline-none focus:bg-stonepanel/30 rounded px-1 -mx-1" value={b} onChange={e => updateBullet(i, j, e.target.value)} />
-                          <button className="text-xs text-red-500 hover:text-red-700" onClick={() => removeBullet(i, j)}>✕</button>
+                          <input aria-label={`Slide ${i + 1} bullet ${j + 1}`} className="flex-1 bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:bg-stonepanel/30 rounded px-1 -mx-1" value={b} onChange={e => updateBullet(i, j, e.target.value)} />
+                          <button type="button" aria-label={`Remove slide ${i + 1} bullet ${j + 1}`} className="flex min-h-8 min-w-8 items-center justify-center text-xs text-red-500 hover:text-red-700" onClick={() => removeBullet(i, j)}><span aria-hidden="true">✕</span></button>
                         </div>
                       ) : (
                         <span>{b}</span>
@@ -213,7 +215,7 @@ export function DeckPreview({ projectId, compact = false }: { projectId: number;
                 <button className="mt-2 text-xs text-accent hover:underline" onClick={() => addBullet(i)}>+ Add bullet</button>
               )}
               {slide.body && (editMode ? (
-                <textarea className="mt-4 w-full bg-transparent text-base leading-6 text-ink/80 outline-none focus:bg-stonepanel/30 rounded px-1 -mx-1 resize-none" rows={3} value={slide.body} onChange={e => updateSlide(i, "body", e.target.value)} />
+                <textarea aria-label={`Slide ${i + 1} body`} className="mt-4 w-full bg-transparent text-base leading-6 text-ink/80 outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:bg-stonepanel/30 rounded px-1 -mx-1 resize-none" rows={3} value={slide.body} onChange={e => updateSlide(i, "body", e.target.value)} />
               ) : (
                 <p className="mt-4 text-base leading-6 text-ink/80">{slide.body}</p>
               ))}

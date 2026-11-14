@@ -2,13 +2,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, formatDue, WorkFeed } from "@/lib/api";
-import { MessageSquareText } from "lucide-react";
+import { ClipboardList, MessageSquareText } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 
 /** Cross-project planning view: my steps, anything due this week, and new client feedback. */
 export function MyWork() {
   const [feed, setFeed] = useState<WorkFeed | null>(null);
   const [failed, setFailed] = useState(false);
-  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -21,20 +21,25 @@ export function MyWork() {
   }, []);
 
   if (failed || !feed || (feed.steps.length === 0 && feed.feedback.length === 0)) return null;
-  const steps = showAll ? feed.steps : feed.steps.slice(0, 6);
+  const overdue = feed.steps.filter(step => step.overdue).length;
+  const feedbackCount = feed.feedback.reduce((count, item) => count + item.open, 0);
+  const stepCount = `${feed.steps.length} ${feed.steps.length === 1 ? "step" : "steps"}`;
 
   return (
-    <section aria-labelledby="my-work-title" className="mb-10 grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <Dialog>
+      <DialogTrigger asChild><button className="studio-button-secondary relative min-w-11 px-3" aria-label={`My work, ${stepCount}, ${overdue} overdue, ${feedbackCount} open feedback`} title={`${stepCount} · ${overdue} overdue · ${feedbackCount} open feedback`}><ClipboardList size={16}/><span className="hidden sm:inline">My work</span>{overdue > 0 ? <><span className="hidden rounded bg-red-50 px-1.5 py-0.5 text-xs text-red-700 sm:inline">{overdue} overdue</span><span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-red-700 sm:hidden" aria-hidden="true"/></> : <span className="hidden text-xs tabular-nums text-muted sm:inline">{feed.steps.length + feedbackCount}</span>}</button></DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-3xl">
+        <DialogHeader><DialogTitle>My work</DialogTitle><DialogDescription>{stepCount} · {overdue} overdue · {feedbackCount} open feedback items</DialogDescription></DialogHeader>
+    <section aria-label="My work" className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <div>
         <div className="mb-3 flex items-baseline justify-between gap-3">
-          <h2 id="my-work-title" className="text-lg font-medium">My work</h2>
-          <span className="text-xs text-muted">Your steps, and anything due in the next 7 days</span>
+          <h2 className="text-sm font-medium">Assigned and upcoming steps</h2>
         </div>
         {feed.steps.length === 0 ? (
           <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">Nothing assigned or due this week. Set owners and due dates from each project's process panel.</p>
         ) : (
           <ul className="divide-y divide-line rounded-lg border border-line bg-white">
-            {steps.map(item => (
+            {feed.steps.map(item => (
               <li key={`${item.project_id}-${item.step_key}`}>
                 <Link href={`/projects/${item.project_id}?step=${item.step_key}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm hover:bg-stonepanel/50">
                   <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
@@ -53,15 +58,10 @@ export function MyWork() {
             ))}
           </ul>
         )}
-        {feed.steps.length > 6 && (
-          <button className="mt-2 text-xs text-muted underline hover:text-ink" onClick={() => setShowAll(v => !v)}>
-            {showAll ? "Show fewer" : `Show all ${feed.steps.length}`}
-          </button>
-        )}
       </div>
       <div>
         <div className="mb-3 flex items-baseline justify-between gap-3">
-          <h2 className="text-lg font-medium">Client feedback</h2>
+          <h2 className="text-sm font-medium">Client feedback</h2>
           <span className="text-xs text-muted">Open items</span>
         </div>
         {feed.feedback.length === 0 ? (
@@ -81,5 +81,7 @@ export function MyWork() {
         )}
       </div>
     </section>
+      </DialogContent>
+    </Dialog>
   );
 }

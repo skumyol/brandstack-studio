@@ -1,6 +1,7 @@
 "use client";
 import { api, listBriefVersions, restoreBriefVersion, generateBriefDraft, BriefVersionOut } from "@/lib/api";
 import { useEffect, useState, useRef } from "react";
+import { ChevronRight } from "lucide-react";
 
 type BriefField = { key: string; label: string; type: "text" | "textarea"; placeholder: string };
 type BriefSection = { section: string; fields: BriefField[] };
@@ -250,8 +251,10 @@ export function BriefEditor({ projectId, onSaved, standalone = false }: { projec
         <button
           className="flex items-center gap-2 text-sm font-medium hover:opacity-70 transition"
           onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+          aria-controls="brief-editor-panel"
         >
-          <span className={`text-xs transition-transform ${expanded ? "rotate-90" : ""}`}>▶</span>
+          <ChevronRight aria-hidden="true" className={`h-3 w-3 text-muted transition-transform ${expanded ? "rotate-90" : ""}`} />
           Project brief
           {mode === "markdown" ? (
             <span className="text-xs text-muted">
@@ -302,13 +305,13 @@ export function BriefEditor({ projectId, onSaved, standalone = false }: { projec
             className={`rounded-full border px-2.5 py-1 text-xs transition ${dirty ? "border-amber-500 bg-amber-50 text-amber-700 hover:bg-amber-100" : "border-line hover:bg-stonepanel"}`}
             onClick={save}
             disabled={saving || !dirty}
-          >{saving ? "Saving…" : dirty ? "Save *" : saved ? "Saved" : "Save"}</button>
+          >{saving ? "Saving…" : saved ? "Saved" : "Save"}</button>
         </div>
       </div>
 
       {error && <p role="alert" className="px-4 pb-2 text-xs text-red-700">{error}</p>}
       {expanded && (
-        <div className={`${standalone ? "mx-auto w-full max-w-4xl" : "max-h-[280px] overflow-y-auto"} px-4 pb-6`}>
+        <div id="brief-editor-panel" className={`${standalone ? "mx-auto w-full max-w-4xl" : "max-h-[280px] overflow-y-auto"} px-4 pb-6`}>
           {generateNotice && <p role="status" className="mb-2 text-xs text-emerald-700">{generateNotice}</p>}
           {showVersions && (
             <div className="mb-3 max-h-40 space-y-1 overflow-y-auto rounded-md border border-line bg-white/60 p-2">
@@ -343,19 +346,22 @@ export function BriefEditor({ projectId, onSaved, standalone = false }: { projec
                   <div className="grid gap-1.5 sm:grid-cols-2">
                     {sec.fields.map((field) => (
                       <div key={field.key} className={field.type === "textarea" ? "sm:col-span-2" : ""}>
+                        <label className="label mb-1 block" htmlFor={`brief-field-${field.key}`}>{field.label}</label>
                         {field.type === "textarea" ? (
                           <textarea
-                            className="input min-h-[40px] px-2 py-1 text-xs"
+                            id={`brief-field-${field.key}`}
+                            className="input min-h-[72px] px-2 py-1 text-xs"
                             value={fieldValues[field.key] || ""}
                             onChange={e => updateField(field.key, e.target.value)}
-                            placeholder={field.label}
+                            placeholder={field.placeholder}
                           />
                         ) : (
                           <input
+                            id={`brief-field-${field.key}`}
                             className="input px-2 py-1 text-xs"
                             value={fieldValues[field.key] || ""}
                             onChange={e => updateField(field.key, e.target.value)}
-                            placeholder={field.label}
+                            placeholder={field.placeholder}
                           />
                         )}
                       </div>
@@ -366,7 +372,7 @@ export function BriefEditor({ projectId, onSaved, standalone = false }: { projec
             </div>
           ) : (
             <textarea
-              className="input min-h-[80px] px-2 py-1 font-mono text-xs leading-4"
+              className={`input px-2 py-1 font-mono text-xs leading-4 ${standalone ? "min-h-[320px]" : "min-h-[160px]"}`}
               value={markdown}
               onChange={e => setMarkdown(e.target.value)}
               placeholder="# Project brief..."

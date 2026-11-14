@@ -24,6 +24,51 @@ const RESUMED = sse([
   ['done', { full_response: 'Partial answer continued' }],
 ]);
 
+for (const width of [375, 768, 1440]) {
+  test(`composers wrap long text and grow without horizontal scrolling at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    mockWorkspace(page);
+    await page.goto('/projects/401');
+    for (const mode of ['Brainstorm', 'Chat']) {
+      if (mode === 'Chat') await page.getByRole('button', { name: 'Chat', exact: true }).click();
+      const composer = page.getByRole('textbox', { name: `${mode} message` });
+      await expect(composer).toBeVisible();
+      await expect(composer).toHaveCSS('overflow-x', 'hidden');
+      const initialHeight = await composer.evaluate(el => el.clientHeight);
+      await composer.fill('A long reference https://example.test/' + 'reference'.repeat(80));
+      expect(await composer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await composer.fill(Array.from({ length: 20 }, (_, i) => `Brand direction ${i + 1}`).join('\n'));
+      await expect.poll(() => composer.evaluate(el => el.clientHeight)).toBeGreaterThan(initialHeight);
+      await expect(composer).toHaveCSS('overflow-y', 'auto');
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport();
+      await composer.fill('A short draft');
+      await expect.poll(() => composer.evaluate(el => el.clientHeight)).toBe(initialHeight);
+      await composer.press('Shift+Enter');
+      await expect(composer).toHaveValue('A short draft\n');
+      await page.screenshot({ path: test.info().outputPath(`${mode.toLowerCase()}-composer-${width}.png`) });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+  });
+}
+
+test('composer refits a preserved draft after resizing a hidden conversation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  mockWorkspace(page);
+  await page.goto('/projects/401');
+  const composer = page.getByRole('textbox', { name: 'Brainstorm message' });
+  const draft = 'A thoughtful brand direction grounded in the site and its surrounding neighbourhood. '.repeat(5);
+  await composer.fill(draft);
+  const desktopHeight = await composer.evaluate(el => el.clientHeight);
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await page.setViewportSize({ width: 375, height: 900 });
+  await page.getByRole('button', { name: 'Brainstorm', exact: true }).click();
+  await expect(composer).toHaveValue(draft);
+  await expect.poll(() => composer.evaluate(el => el.clientHeight)).toBeGreaterThan(desktopHeight);
+  expect(await composer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => composer.evaluate(el => el.clientHeight)).toBe(desktopHeight);
+});
+
 function mockWorkspace(page: Page, opts: { stream?: string; resume?: string; saved?: number } = {}) {
   const saved = opts.saved ?? 0;
   page.route('**/api/**', async route => {

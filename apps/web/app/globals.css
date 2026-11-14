@@ -3,75 +3,99 @@
 @source "../node_modules/streamdown/dist/*.js";
 
 @theme {
-  --color-paper: #F7F7F2;
-  --color-stonepanel: #EEEFE8;
-  --color-ink: #202D28;
-  --color-muted: #666D65;
-  --color-line: #DCDFD5;
-  --color-accent: #365B47;
+  --color-paper: #FFFFFF;
+  --color-stonepanel: #FFF3EC;
+  --color-ink: #111111;
+  --color-muted: #555555;
+  --color-line: #EEEEEE;
+  /* Rust is the accessible text/control accent; brand orange is decorative. */
+  --color-accent: #973E00;
+  --color-brand: #EB6100;
+  --color-pink: #FFB5EF;
+  --color-control: #767676;
   --color-background: #FFFFFF;
-  --color-foreground: #202D28;
-  --color-primary: #365B47;
+  --color-foreground: #111111;
+  --color-primary: #111111;
   --color-primary-foreground: #FFFFFF;
-  --color-secondary: #EEEFE8;
-  --color-secondary-foreground: #202D28;
-  --color-muted-foreground: #666D65;
-  --color-accent-foreground: #202D28;
+  --color-secondary: #FFF3EC;
+  --color-secondary-foreground: #111111;
+  --color-muted-foreground: #555555;
+  --color-accent-foreground: #111111;
   --color-popover: #FFFFFF;
-  --color-popover-foreground: #202D28;
-  --color-border: #DCDFD5;
-  --color-input: #DCDFD5;
-  --color-ring: #365B47;
+  --color-popover-foreground: #111111;
+  --color-border: #C4C4C4;
+  --color-input: #767676;
+  --color-ring: #973E00;
   --color-destructive: #A03228;
-  --shadow-studio: 0 2px 8px rgba(32,45,40,0.025);
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 4px;
+  --shadow-studio: 0 0 #0000;
+}
+
+@theme inline {
+  --font-sans: var(--font-functional);
+  --font-serif: var(--font-editorial);
 }
 
 @layer base {
   /* v4 borders default to currentColor; keep the studio line color. */
   *, ::before, ::after, ::backdrop { border-color: var(--color-line); }
   html { color-scheme: light; }
-  body { @apply bg-paper text-ink; font-family: Arial, Helvetica, sans-serif; -webkit-font-smoothing: antialiased; }
-  ::selection { background: #DCE8D8; color: #202D28; }
+  body { @apply bg-paper text-ink font-sans; -webkit-font-smoothing: antialiased; }
+  ::selection { background: #FFB5EF; color: #111111; }
   button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   button, select, summary { cursor: pointer; }
   button:disabled, fieldset:disabled button { cursor: not-allowed; opacity: .5; }
-  :focus-visible { outline: 2px solid #365B47; outline-offset: 4px; }
+  :focus-visible { outline: 2px solid var(--color-ring); outline-offset: 4px; }
   input, select, textarea { min-width: 0; }
-  textarea { resize: vertical; }
+  textarea { resize: vertical; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
   h1, h2, h3 { text-wrap: balance; }
   p { text-wrap: pretty; }
 }
 @layer components {
-  .studio-card { @apply rounded-lg border border-line bg-white shadow-studio; }
+  .studio-card { @apply rounded-lg border border-line bg-white; }
   .studio-button { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent; }
-  .studio-button-secondary { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-line bg-white px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-accent hover:bg-stonepanel; }
-  .input { @apply min-h-11 w-full rounded-md border border-line bg-white px-3 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:bg-stonepanel; }
+  .studio-button-secondary { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-control bg-white px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-accent hover:bg-stonepanel; }
+  .input { @apply min-h-11 w-full rounded-md border border-control bg-white px-3 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:bg-stonepanel; }
   .label { @apply text-xs font-medium text-muted; }
-  .display-title { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; letter-spacing: -.045em; line-height: 1.08; }
+  .display-title { font-family: var(--font-editorial), Georgia, serif; font-weight: 400; letter-spacing: -.015em; line-height: 1.2; }
+  .page-title { @apply font-serif text-[26px] font-normal leading-tight sm:text-[32px]; letter-spacing: -.015em; }
+  .wordmark { @apply font-serif text-2xl font-normal tracking-tight; }
   .page-container { @apply mx-auto w-full max-w-[1240px] px-5 py-8 sm:px-10 sm:py-12; }
-  .nav-link { @apply inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-sm text-muted transition-colors hover:bg-stonepanel hover:text-ink; }
-  .nav-link[aria-current=page] { @apply bg-stonepanel text-ink; }
-  .project-row { @apply grid items-center gap-5 rounded-lg border border-line bg-white p-5 transition-colors hover:border-accent/50 hover:bg-[#FAFCF8] sm:p-6 lg:grid-cols-[minmax(0,1fr)_180px_170px_28px]; }
+  .nav-link { @apply inline-flex min-h-11 items-center gap-2 border-b-2 border-transparent px-3 text-sm text-muted transition-colors hover:bg-stonepanel hover:text-ink; }
+  .nav-link[aria-current=page] { @apply border-accent text-ink; }
+  .project-collection { --project-row-height: 88px; }
+  .projects-columns, .project-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 16px; align-items: center; gap: 12px; }
+  .project-row { @apply border-b border-line px-4 text-sm transition-colors hover:bg-stonepanel focus-visible:-outline-offset-2; height: var(--project-row-height); }
   .project-row:hover .project-arrow { transform: translateX(3px); }
-  .auth-layout { @apply grid min-h-dvh lg:grid-cols-[1.08fr_1fr]; }
-  .auth-story { @apply relative hidden flex-col justify-between overflow-hidden bg-ink p-14 text-paper lg:flex; }
-  .auth-grid { position:absolute; inset:0; opacity:.1; background-image:linear-gradient(#F7F7F2 1px, transparent 1px),linear-gradient(90deg,#F7F7F2 1px, transparent 1px); background-size:80px 80px; mask-image:linear-gradient(transparent, black); }
+  .auth-layout { @apply grid min-h-dvh grid-rows-[auto_1fr] lg:grid-cols-[1.08fr_1fr] lg:grid-rows-1; }
+  .auth-story { @apply relative hidden flex-col justify-between overflow-hidden p-12 text-ink lg:flex xl:p-16; background: #FFB5EF; }
+  .brand-field { background-color: #FFB5EF; background-image: radial-gradient(ellipse at 0% 90%, #FF806D 0%, #FF806D 10%, transparent 58%), radial-gradient(ellipse at 10% 10%, #FF4B00 0%, #FF4B00 24%, #FF6E00 39%, transparent 66%); }
+  .auth-art { @apply pointer-events-none absolute inset-0; }
   .auth-form-panel { @apply flex items-center justify-center px-6 py-12 sm:px-12; }
   .auth-form-panel form { @apply w-full max-w-[400px]; }
   .workspace { height: 100dvh; }
   .workspace-tabs { @apply flex shrink-0 gap-1 border-b border-line bg-white px-4 py-2; }
   .workspace-tabs button { @apply min-h-10 rounded-md px-4 text-sm font-medium; }
   .workspace-toolbar { @apply flex flex-wrap items-center gap-2; }
-  .workspace-scroll { scrollbar-width: thin; scrollbar-color: #C9CEC2 transparent; }
-  .chat-toolbar { @apply flex min-h-14 shrink-0 items-center gap-1 border-b border-line bg-white px-4 sm:px-6; }
-  .chat-reading { @apply relative mx-auto w-full max-w-[850px] px-4 py-6 sm:px-8 sm:py-8; min-height: 100%; }
-  .chat-empty { @apply h-auto min-h-64 items-start justify-start gap-2 px-0 py-8 text-left sm:py-12; }
-  .chat-composer-area { @apply shrink-0 bg-white px-3 pb-3 pt-2 sm:px-8 sm:pb-5; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-  .prompt-input { @apply mx-auto w-full max-w-[800px] overflow-hidden rounded-xl border border-[#B8C4B7] bg-white shadow-studio transition-shadow focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/10; }
-  .prompt-input-textarea { @apply block max-h-[160px] min-h-[64px] w-full resize-none border-0 bg-transparent px-4 py-4 text-base leading-6 text-ink outline-none placeholder:text-muted disabled:opacity-60; }
-  .chat-response { @apply min-w-0 text-base leading-7; overflow-wrap: anywhere; }
-  .chat-response h1, .chat-response h2 { @apply mb-4 mt-6 text-xl font-semibold leading-snug tracking-tight; }
-  .chat-response h3, .chat-response h4 { @apply mb-2 mt-5 text-base font-semibold; }
+  .workspace-scroll { scrollbar-width: thin; scrollbar-color: #C4C4C4 transparent; }
+  .workflow-step { @apply flex min-h-8 w-full items-center gap-2 rounded-md border-l-2 px-2 py-1 text-sm transition-colors; }
+  .workflow-edit-action { @apply flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-muted hover:bg-stonepanel sm:min-h-8 sm:min-w-8; }
+  .workflow-primary { @apply inline-flex min-h-9 items-center justify-center rounded-md bg-ink px-3 py-2 text-xs font-medium text-white transition-colors hover:bg-accent; }
+  .chat-toolbar { @apply flex h-12 shrink-0 items-center gap-0.5 border-b border-line bg-white px-2 sm:gap-1 sm:px-4; }
+  .chat-reading { @apply relative mx-auto w-full max-w-[848px] px-4 py-5 sm:px-6 sm:py-6; min-height: 100%; }
+  .chat-empty { @apply h-auto min-h-0 items-start justify-start gap-2 px-0 py-5 text-left sm:py-7; }
+  .chat-composer-area { @apply shrink-0 bg-white px-4 pb-3 pt-2 sm:px-6; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .prompt-input { @apply mx-auto w-full max-w-[800px] overflow-hidden rounded-lg border border-control bg-white transition-shadow focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/10; }
+  .prompt-input-textarea { @apply block max-h-[160px] min-h-[56px] w-full resize-none overflow-x-hidden overflow-y-auto border-0 bg-transparent px-4 py-3 text-base leading-6 text-ink outline-none placeholder:text-muted disabled:opacity-60; overflow-wrap: anywhere; }
+  .prompt-input-textarea:focus-visible { outline: none; }
+  .chat-response { @apply min-w-0 max-w-[72ch] text-base leading-7; overflow-wrap: anywhere; }
+  .chat-response h1, .chat-response h2 { @apply mb-4 mt-6 font-serif text-2xl font-normal leading-snug; }
+  .chat-response h3 { @apply mb-2 mt-5 font-serif text-xl font-normal; }
+  .chat-response h4 { @apply mb-2 mt-5 text-base font-semibold; }
   .chat-response p { @apply my-3; }
   .chat-response ul, .chat-response ol { @apply my-3 space-y-2 pl-6; }
   .chat-response ul { list-style-type: disc; }
@@ -82,19 +106,35 @@
   .chat-response pre { @apply max-w-full overflow-x-auto rounded-lg bg-paper p-4 text-sm; }
   .chat-response > :first-child { margin-top: 0; }
 }
+@media (min-width: 640px) {
+  .project-collection { --project-row-height: 64px; }
+  .projects-columns, .project-row { grid-template-columns: minmax(0, 1fr) 150px 112px 16px; gap: 20px; }
+}
+@media (min-width: 1024px) {
+  .projects-columns, .project-row { grid-template-columns: minmax(0, 2fr) 72px minmax(0, 1fr) 128px 76px 16px; }
+}
 @media (max-width: 640px) {
   input:not([type=checkbox]):not([type=color]), select, textarea { font-size: 16px; }
   .workspace button { min-height: 44px; }
   .workspace .studio-button, .workspace .studio-button-secondary { min-height: 44px; }
+  .workflow-sidebar button, .workflow-sidebar summary { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+@media (pointer: coarse) {
+  .workflow-sidebar button, .workflow-sidebar summary, .workflow-edit-action { min-height: 44px; }
+}
 
 .client-prose { overflow-wrap: anywhere; line-height: 1.75; }
-.client-prose h2 { font-family: Georgia, 'Times New Roman', serif; font-size: 2rem; font-weight: 400; line-height: 1.2; margin: 1.5rem 0 1rem; }
-.client-prose h3 { font-size: 1.25rem; line-height: 1.4; margin: 1.5rem 0 .75rem; }
+.client-prose h2 { font-family: var(--font-editorial), Georgia, serif; font-size: 2rem; font-weight: 400; line-height: 1.2; margin: 1.5rem 0 1rem; }
+.client-prose h3 { font-family: var(--font-editorial), Georgia, serif; font-size: 1.5rem; font-weight: 400; line-height: 1.4; margin: 1.5rem 0 .75rem; }
 .client-prose h4 { font-size: 1rem; line-height: 1.5; margin-top: 1.25rem; }
 .client-prose p { line-height: 1.75; }
 .client-prose li { margin-block: .4rem; }
 .client-prose > :first-child { margin-top: 0; }
+
+/* Markdown renderers attach heading utilities; preserve the editorial hierarchy. */
+.chat-response :is(h1, h2, h3) { font-family: var(--font-editorial), Georgia, serif; font-weight: 400; letter-spacing: -.015em; line-height: 1.35; }
+.chat-response :is(h1, h2) { font-size: 1.5rem; }
+.chat-response h3 { font-size: 1.25rem; }

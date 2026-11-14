@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { responseError, api, ChatMessageOut, ModelInfo } from "@/lib/api";
 import { Upload, Image as ImageIcon, Paperclip, Send, Square, Trash2, Save } from "lucide-react";
 import { UploadedFile, IMAGE_MIME_TYPES, FILE_MIME_TYPES, validateFile, processFile, formatFileSize } from "@/lib/upload";
@@ -40,7 +40,7 @@ interface Message {
   preview?: boolean;
 }
 
-export function BrainstormPanel({ projectId, onSaveContext, onActivityChange }: { projectId: number; onSaveContext: (content: string) => Promise<void>; onActivityChange?: (active: boolean, stop: () => void) => void }) {
+export function BrainstormPanel({ projectId, toolbar, onSaveContext, onActivityChange }: { projectId: number; toolbar?: ReactNode; onSaveContext: (content: string) => Promise<void>; onActivityChange?: (active: boolean, stop: () => void) => void }) {
   const connection = useAIConnection();
   const [provider, setProvider] = useState("auto");
   const [model, setModel] = useState("auto");
@@ -341,13 +341,6 @@ export function BrainstormPanel({ projectId, onSaveContext, onActivityChange }: 
     }
   }
 
-  function autoResize() {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = Math.min(ta.scrollHeight, 120) + "px";
-  }
-
   async function savePdfAsContext() {
     if (!pdfText?.trim()) return;
     setSaving(true);
@@ -366,7 +359,7 @@ export function BrainstormPanel({ projectId, onSaveContext, onActivityChange }: 
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <div className="chat-toolbar"><p className="min-w-0 flex-1 truncate text-sm font-medium">Brainstorm</p><ChatPreferences disabled={streaming}><div className="space-y-2"><p className="text-sm font-medium">Model</p><ModelPicker provider={provider} model={model} models={availableModels} disabled={streaming} onChange={(p,m) => { setProvider(p); setModel(m); }}/></div></ChatPreferences></div>
+      <div className="chat-toolbar">{toolbar || <p className="min-w-0 flex-1 truncate text-sm font-medium">Brainstorm</p>}<ChatPreferences disabled={streaming}><div className="space-y-2"><p className="text-sm font-medium">Model</p><ModelPicker provider={provider} model={model} models={availableModels} disabled={streaming} onChange={(p,m) => { setProvider(p); setModel(m); }}/></div></ChatPreferences></div>
       <AIConnectionNotice state={connection.state} onRetry={connection.retry} />
       <Conversation className="min-h-0" initial={false} resize="instant" aria-label="Brainstorm conversation" aria-live="off">
       {({ scrollRef, contentRef }) => <>
@@ -382,8 +375,8 @@ export function BrainstormPanel({ projectId, onSaveContext, onActivityChange }: 
         <div ref={contentRef} className="chat-reading space-y-7">
         <DropZoneOverlay visible={dragOver} />
         {messages.length === 0 && !pdfText && uploads.length === 0 && (
-          <ConversationEmptyState className="chat-empty h-auto min-h-64 items-start justify-start gap-2 p-0 py-8 text-left sm:py-12">
-            <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">Find a direction worth exploring.</h2>
+          <ConversationEmptyState className="chat-empty h-auto w-full min-h-0 items-start justify-start gap-2 p-0 py-5 text-left sm:py-7">
+            <h2 className="display-title text-2xl">Find a direction worth exploring.</h2>
             <p className="max-w-md text-sm leading-6 text-muted">Test an idea or attach a reference. Save what helps as project context.</p>
             <div className="mt-4 flex w-full max-w-xl flex-col gap-2">{["What makes this brand worth choosing?", "Help me find an unexpected positioning territory."].map(prompt => <Suggestion key={prompt} suggestion={prompt} onClick={() => { setMessage(prompt); textareaRef.current?.focus(); }} className="h-auto min-h-11 justify-start whitespace-normal rounded-lg px-4 py-3 text-left font-normal" />)}</div>
             <details className="mt-3 text-sm text-muted"><summary className="cursor-pointer py-2">More ideas</summary><Suggestion suggestion="Challenge the assumptions in my brief." onClick={() => { setMessage("Challenge the assumptions in my brief."); textareaRef.current?.focus(); }} className="h-auto whitespace-normal rounded-lg text-left"/></details>
@@ -428,11 +421,11 @@ export function BrainstormPanel({ projectId, onSaveContext, onActivityChange }: 
         <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleImageUpload} className="hidden" />
         <PromptInput onSubmit={() => { if (!streaming) void send(); }} onDrop={handleDrop} onDragOver={handleDragOver}>
           <UploadPreview uploads={uploads} onRemove={removeUpload} disabled={streaming}/>
-          <PromptInputTextarea ref={textareaRef} aria-label="Brainstorm message" value={message} onChange={e => { setMessage(e.target.value); autoResize(); }} disabled={streaming} onPaste={handlePaste} placeholder={uploads.length ? "What should I look for in these files?" : "Explore an idea…"}/>
+          <PromptInputTextarea ref={textareaRef} aria-label="Brainstorm message" value={message} onChange={e => setMessage(e.target.value)} disabled={streaming} onPaste={handlePaste} placeholder={uploads.length ? "What should I look for in these files?" : "Explore an idea…"}/>
           <PromptInputFooter><PromptInputTools>
-            <PromptInputButton aria-label="Attach a file" onClick={() => fileInputRef.current?.click()} disabled={parsing || processingUpload || streaming}><Paperclip size={15}/>Attach</PromptInputButton>
+            <PromptInputButton aria-label="Attach a file" onClick={() => fileInputRef.current?.click()} disabled={parsing || processingUpload || streaming}><Paperclip size={15}/><span className="hidden sm:inline">Attach</span></PromptInputButton>
             <PromptInputButton aria-label="Attach an image" onClick={() => imageInputRef.current?.click()} disabled={processingUpload || streaming}><ImageIcon size={15}/><span className="hidden sm:inline">Image</span></PromptInputButton>
-            {messages.length > 0 && !streaming && <><PromptInputButton onClick={saveAsContext} disabled={saving || !fullConversation.trim()}><Save size={15}/>{saving ? "Saving…" : saved ? "Saved" : "Save as context"}</PromptInputButton><PromptInputButton aria-label="Clear" onClick={() => setConfirmClear(true)} disabled={clearing}><Trash2 size={15}/></PromptInputButton></>}
+            {messages.length > 0 && !streaming && <><PromptInputButton aria-label={saving ? "Saving…" : saved ? "Saved" : "Save as context"} onClick={saveAsContext} disabled={saving || !fullConversation.trim()}><Save size={15}/><span className="sm:hidden">{saving ? "Saving…" : saved ? "Saved" : "Save"}</span><span className="hidden sm:inline">{saving ? "Saving…" : saved ? "Saved" : "Save as context"}</span></PromptInputButton><PromptInputButton aria-label="Clear" onClick={() => setConfirmClear(true)} disabled={clearing}><Trash2 size={15}/></PromptInputButton></>}
             {(processingUpload || parsing) && <span role="status" className="text-xs text-muted">Processing…</span>}
           </PromptInputTools><PromptInputSubmit streaming={streaming} onStop={cancelStream} disabled={clearing || processingUpload || parsing || (!message.trim() && uploads.length === 0)}/></PromptInputFooter>
         </PromptInput>

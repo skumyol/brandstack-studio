@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, OutputDocument, ChatMessageOut, ChatThread, WorkflowStep } from "@/lib/api";
 import { MarkdownText } from "./MarkdownText";
 import { Save, X, Edit3, MessageSquare, FileText, RotateCcw, ChevronDown, ChevronRight } from "lucide-react";
+import { agentLabel } from "@/lib/utils";
 
 export function StepReview({ projectId, step, onReopen }: { projectId: number; step: WorkflowStep; onReopen: () => void }) {
   const [outputs, setOutputs] = useState<OutputDocument[]>([]);
@@ -208,6 +209,8 @@ export function StepReview({ projectId, step, onReopen }: { projectId: number; s
                     <button
                       className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left"
                       onClick={() => toggleThread(t.id)}
+                      aria-expanded={isExpanded}
+                      aria-controls={`step-review-thread-${t.id}`}
                     >
                       {isExpanded ? <ChevronDown className="h-3 w-3 text-muted" /> : <ChevronRight className="h-3 w-3 text-muted" />}
                       <MessageSquare className="h-3 w-3 text-muted" />
@@ -215,11 +218,11 @@ export function StepReview({ projectId, step, onReopen }: { projectId: number; s
                       <span className="ml-auto text-xs text-muted">{t.message_count} messages</span>
                     </button>
                     {isExpanded && msgs.length > 0 && (
-                      <div className="space-y-1.5 border-t border-line px-2.5 py-2">
+                      <div id={`step-review-thread-${t.id}`} className="space-y-1.5 border-t border-line px-2.5 py-2">
                         {msgs.map((m, idx) => (
                           <div key={idx} className={`rounded-lg p-2.5 ${m.role === "user" ? "bg-ink text-paper" : "bg-white/60"}`}>
                             <div className="flex items-center gap-2 text-xs uppercase tracking-wider opacity-50">
-                              {m.role === "user" ? "You" : (m.agent?.replace(/_/g, " ") || "Assistant")}
+                              {m.role === "user" ? "You" : agentLabel(m.agent)}
                             </div>
                             {m.role === "assistant"
                               ? <MarkdownText content={m.content} className="mt-1 text-sm" />
@@ -230,7 +233,7 @@ export function StepReview({ projectId, step, onReopen }: { projectId: number; s
                       </div>
                     )}
                     {isExpanded && msgs.length === 0 && (
-                      <div className="border-t border-line px-2.5 py-2 text-xs text-muted">{threadMessages[t.id] ? "No messages in this chat." : "Loading conversation…"}</div>
+                      <div id={`step-review-thread-${t.id}`} className="border-t border-line px-2.5 py-2 text-xs text-muted">{threadMessages[t.id] ? "No messages in this chat." : "Loading conversation…"}</div>
                     )}
                   </div>
                 );

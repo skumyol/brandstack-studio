@@ -58,13 +58,13 @@ test('My work lists overdue steps and open client feedback with deep links', asy
   page.on('pageerror', e => errors.push(e.message));
   await mockStudio(page, { steps: baseSteps(), comments: [], patches: [] });
   await page.goto('/projects');
-  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: /My work/ }).click();
   expect(errors).toEqual([]);
   const work = page.getByRole('region', { name: 'My work' });
   await expect(work.getByText('Naming', { exact: true })).toBeVisible();
   await expect(work.getByText('2 days overdue')).toBeVisible();
   await expect(work.getByRole('link', { name: /Naming/ })).toHaveAttribute('href', '/projects/401?step=naming');
-  await expect(page.getByText('3 open')).toBeVisible();
+  await expect(work.getByText('3 open', { exact: true })).toBeVisible();
 });
 
 test('an upcoming step can be opened, planned, and started in parallel', async ({ page }) => {

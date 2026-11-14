@@ -3,7 +3,7 @@
 // Presentation adapted from Vercel AI Elements (Apache-2.0):
 // https://github.com/vercel/ai-elements/blob/main/packages/elements/src/prompt-input.tsx
 // BrandStack owns draft, upload and SSE state. This form deliberately never resets it.
-import type { ComponentProps } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type ComponentProps } from "react";
 import { ArrowUp, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -12,8 +12,31 @@ export function PromptInput({ className, onSubmit, ...props }: Omit<ComponentPro
   return <form className={cn("prompt-input", className)} onSubmit={event => { event.preventDefault(); onSubmit(); }} {...props} />;
 }
 
-export function PromptInputTextarea({ className, onKeyDown, ...props }: ComponentProps<"textarea">) {
-  return <textarea className={cn("prompt-input-textarea", className)} rows={2} onKeyDown={event => {
+export function PromptInputTextarea({ className, onKeyDown, ref, value, ...props }: ComponentProps<"textarea">) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => textareaRef.current!);
+
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    let previousWidth = 0;
+    const resize = () => {
+      // Hidden conversations stay mounted. Measure them when they become visible.
+      if (!textarea.clientWidth) return;
+      textarea.style.height = "auto";
+      textarea.style.height = `${textarea.scrollHeight}px`;
+    };
+    resize();
+    const observer = new ResizeObserver(() => {
+      if (textarea.clientWidth === previousWidth) return;
+      previousWidth = textarea.clientWidth;
+      resize();
+    });
+    observer.observe(textarea);
+    return () => observer.disconnect();
+  }, [value]);
+
+  return <textarea ref={textareaRef} value={value} className={cn("prompt-input-textarea workspace-scroll", className)} rows={1} wrap="soft" onKeyDown={event => {
     onKeyDown?.(event);
     if (!event.defaultPrevented && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
       event.preventDefault();
@@ -31,7 +54,7 @@ export function PromptInputTools({ className, ...props }: ComponentProps<"div">)
 }
 
 export function PromptInputButton({ className, ...props }: ComponentProps<typeof Button>) {
-  return <Button type="button" variant="ghost" size="sm" className={cn("min-h-10 gap-2 text-muted", className)} {...props} />;
+  return <Button type="button" variant="ghost" size="sm" title={typeof props["aria-label"] === "string" ? props["aria-label"] : undefined} className={cn("min-h-10 gap-2 text-muted", className)} {...props} />;
 }
 
 export function PromptInputSubmit({ streaming, onStop, disabled }: { streaming: boolean; onStop: () => void; disabled?: boolean }) {

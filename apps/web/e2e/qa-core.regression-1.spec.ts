@@ -75,7 +75,7 @@ for (const failure of [
     await page.getByRole('button',{name:'+ New project',exact:true}).click();
     await page.getByLabel('Name',{exact:true}).fill('Retry Hotel');
     await page.getByRole('button',{name:'Create',exact:true}).click();
-    await expect(page.getByRole('main').getByRole('alert')).toContainText(failure.expected);
+    await expect(page.getByRole('dialog', { name: 'New project', exact: true }).getByRole('alert')).toContainText(failure.expected);
     await expect(page.getByLabel('Name',{exact:true})).toHaveValue('Retry Hotel');
     await expect(page.getByRole('button',{name:'Create',exact:true})).toBeEnabled();
     if (failure.status === 429) await page.screenshot({path:testInfo.outputPath('create-failure-after.png')});
@@ -105,7 +105,7 @@ test('project creation blocks duplicate submissions while a request is pending',
   await expect(page.getByRole('button',{name:'Creating…',exact:true})).toBeDisabled();
   await page.locator('form').evaluate(form=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   release();
-  await expect(page.getByRole('main').getByRole('alert')).toContainText('Temporarily unavailable');
+  await expect(page.getByRole('dialog', { name: 'New project', exact: true }).getByRole('alert')).toContainText('Temporarily unavailable');
   expect(submissions).toBe(1);
 });
 
@@ -136,20 +136,20 @@ for (const mode of ['structured','markdown']) {
     await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
     await page.getByRole('tab',{name:'Brief',exact:true}).click();
     if(mode === 'markdown') await page.getByRole('button',{name:'Markdown',exact:true}).click();
-    const input=page.getByPlaceholder(mode === 'structured' ? 'Project name' : '# Project brief...',{exact:true});
+    const input=mode === 'structured' ? page.getByRole('textbox',{name:'Project name',exact:true}) : page.getByPlaceholder('# Project brief...',{exact:true});
     await input.fill('First edit');
-    await page.getByRole('button',{name:'Save *',exact:true}).click();
+    await page.getByRole('button',{name:'Save',exact:true}).click();
     await expect.poll(()=>submissions.length).toBe(1);
     await expect(page.getByRole('button',{name:'Saving…',exact:true})).toBeDisabled();
     await input.fill('Second edit while saving');
     release();
-    await expect(page.getByRole('button',{name:'Save *',exact:true})).toBeEnabled();
+    await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
     await expect(page.getByText('unsaved',{exact:true})).toBeVisible();
     await expect(input).toHaveValue('Second edit while saving');
     await page.screenshot({path:testInfo.outputPath('brief-save-race-after.png')});
     const submittedText=mode === 'structured' ? submissions[0].content_json.fields.project_name : submissions[0].content_markdown;
     expect(submittedText).toBe('First edit');
-    await page.getByRole('button',{name:'Save *',exact:true}).click();
+    await page.getByRole('button',{name:'Save',exact:true}).click();
     await expect(page.getByRole('button',{name:'Saved',exact:true})).toBeDisabled();
     await expect(page.getByText('unsaved',{exact:true})).toBeHidden();
     expect(submissions).toHaveLength(2);
@@ -168,11 +168,11 @@ test('failed brief saves retain editable text and allow retry',async ({page})=>{
   });
   await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
   await page.getByRole('tab',{name:'Brief',exact:true}).click();
-  await page.getByPlaceholder('Project name',{exact:true}).fill('Preserved edit');
-  await page.getByRole('button',{name:'Save *',exact:true}).click();
+  await page.getByRole('textbox',{name:'Project name',exact:true}).fill('Preserved edit');
+  await page.getByRole('button',{name:'Save',exact:true}).click();
   await expect(page.getByRole('main').getByRole('alert')).toContainText('Brief service unavailable');
-  await expect(page.getByPlaceholder('Project name',{exact:true})).toHaveValue('Preserved edit');
-  await page.getByRole('button',{name:'Save *',exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'Project name',exact:true})).toHaveValue('Preserved edit');
+  await page.getByRole('button',{name:'Save',exact:true}).click();
   await expect(page.getByRole('button',{name:'Saved',exact:true})).toBeDisabled();
   expect(errors).toEqual([]);
 });
@@ -182,13 +182,13 @@ test('AI brief refresh preserves manually cleared and edited fields',async ({pag
   await page.route('**/api/projects/401/brief',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({content_markdown:'# Original',content_json:{fields:{project_name:refresh ? 'AI update' : 'Original'}}})}));
   await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
   await page.getByRole('tab',{name:'Brief',exact:true}).click();
-  await page.getByPlaceholder('Project name',{exact:true}).fill('');
+  await page.getByRole('textbox',{name:'Project name',exact:true}).fill('');
   refresh=true;
   const response=page.waitForResponse('**/api/projects/401/brief');
   await page.evaluate(()=>window.dispatchEvent(new Event('brief_updated')));
   await response;
   await expect(page.getByText('auto-filled from chat',{exact:true})).toBeVisible();
-  await expect(page.getByPlaceholder('Project name',{exact:true})).toHaveValue('');
+  await expect(page.getByRole('textbox',{name:'Project name',exact:true})).toHaveValue('');
   await expect(page.getByText('unsaved',{exact:true})).toBeVisible();
 });
 

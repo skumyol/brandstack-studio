@@ -294,24 +294,25 @@ test('workflow supports keyboard reordering, failure recovery, and confirmed rem
     await route.fulfill({contentType:'application/json',body:JSON.stringify(workflow)});
   });
   await page.route('**/api/projects/401/workflow/positioning',route=>{
-    deletes++;workflow=workflow.filter(step=>step.step_key!=='positioning');return route.fulfill({contentType:'application/json',body:'{"ok":true}'});
+    deletes++;workflow=workflow.filter(step=>step.step_key!=='positioning');return route.fulfill({json:workflow});
   });
   await page.goto('/projects/401');const sidebar=page.getByRole('complementary',{name:'Project workflow'});
-  await sidebar.getByRole('button',{name:'Edit',exact:true}).click();
+  await sidebar.getByRole('button',{name:'Edit workflow',exact:true}).click();
+  const editor=page.getByRole('dialog',{name:'Edit workflow',exact:true});
   const reorder=async()=>{
-    await sidebar.getByRole('button',{name:'Reorder Positioning Routes',exact:true}).focus();
-    await page.keyboard.press('Space',{delay:100});await expect(sidebar.getByRole('button',{name:'Reorder Positioning Routes',exact:true})).toHaveAttribute('aria-pressed','true');
-    await page.keyboard.press('ArrowDown');await expect(sidebar.getByRole('status')).toContainText('pillars');
+    await editor.getByRole('button',{name:'Reorder Positioning Routes',exact:true}).focus();
+    await page.keyboard.press('Space',{delay:100});await expect(editor.getByRole('button',{name:'Reorder Positioning Routes',exact:true})).toHaveAttribute('aria-pressed','true');
+    await page.keyboard.press('ArrowDown');await expect(editor.getByRole('status').filter({hasText:'pillars'})).toBeVisible();
     await page.keyboard.press('Space');
   };
-  await reorder();await expect(sidebar.getByRole('alert')).toContainText('Could not reorder steps');
-  await expect(sidebar.getByRole('button',{name:'02 Positioning Routes Ready'})).toBeVisible();
-  await reorder();await expect(sidebar.getByRole('button',{name:'03 Positioning Routes Ready'})).toBeVisible();
-  await sidebar.getByRole('button',{name:'Remove Positioning Routes',exact:true}).click();expect(deletes).toBe(0);
-  await sidebar.getByRole('button',{name:'Cancel',exact:true}).click();expect(deletes).toBe(0);
-  await sidebar.getByRole('button',{name:'Remove Positioning Routes',exact:true}).click();
-  await sidebar.getByRole('button',{name:'Remove step',exact:true}).click();
-  await expect(sidebar.getByRole('button',{name:'Reorder Positioning Routes',exact:true})).toBeHidden();expect(deletes).toBe(1);
+  await reorder();await expect(editor.getByRole('alert')).toContainText('Could not reorder steps');
+  await expect(editor.locator('[data-step-key]').nth(1)).toContainText('Positioning Routes');
+  await reorder();await expect(editor.locator('[data-step-key]').nth(2)).toContainText('Positioning Routes');
+  await editor.getByRole('button',{name:'Remove Positioning Routes',exact:true}).click();expect(deletes).toBe(0);
+  await editor.getByRole('button',{name:'Cancel',exact:true}).click();expect(deletes).toBe(0);
+  await editor.getByRole('button',{name:'Remove Positioning Routes',exact:true}).click();
+  await editor.getByRole('button',{name:'Remove step',exact:true}).click();
+  await expect(editor.getByRole('button',{name:'Reorder Positioning Routes',exact:true})).toBeHidden();expect(deletes).toBe(1);
 });
 
 test('clearing a brainstorm requires confirmation and preserves it after a failed deletion',async({page})=>{

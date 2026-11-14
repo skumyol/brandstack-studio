@@ -88,7 +88,7 @@ test.describe('Project Workspace', () => {
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Chat history' })).toBeVisible({ timeout: 5000 });
     await expect(page.getByRole('button', { name: /Turn what we know into a working project brief/ })).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText('Next: Context / Site Reading',{exact:true})).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('complementary', { name: 'Project workflow' }).getByRole('button', { name: '02 Context / Site Reading Upcoming', exact: true })).toBeVisible({ timeout: 5000 });
   });
 
   test('mobile workspace navigation exposes each panel', async ({ page }) => {

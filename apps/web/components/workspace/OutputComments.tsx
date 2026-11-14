@@ -42,12 +42,12 @@ export function OutputComments({ projectId, outputId }: { projectId: number; out
 
   return (
     <div className="mt-2 space-y-1.5 border-t border-line pt-1.5" aria-label="Studio comments">
-      <p className="text-[11px] text-muted">Studio only. Clients never see these comments.</p>
+      <p className="text-xs text-muted">Studio only. Clients never see these comments.</p>
       {comments === null && <p className="text-xs text-muted">Loading comments…</p>}
       {comments?.length === 0 && <p className="text-xs text-muted">No comments yet.</p>}
       {comments?.map(c => (
         <div key={c.id} className="group rounded bg-stonepanel/50 p-1.5">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted">
             <span><span className="font-medium text-ink">{c.author}</span> · {new Date(c.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
             <button className="text-muted hover:text-red-700" aria-label={`Delete comment by ${c.author}`} onClick={() => void remove(c.id)}>Delete</button>
           </div>

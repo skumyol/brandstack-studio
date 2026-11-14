@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { DecisionOut, OutputDocument, listDecisions, createDecision } from "@/lib/api";
-import { Plus, X } from "lucide-react";
+import { Gavel, Plus, X } from "lucide-react";
+import { Badge, Card, CardHeader } from "@/components/ui/card";
 
 function linkedIds(row: DecisionOut): number[] {
   if (Array.isArray(row.linked_output_ids)) return row.linked_output_ids as number[];
@@ -63,17 +64,17 @@ export function DecisionLogPanel({ projectId, outputs, readOnly = false }: { pro
       )}
       <div className="space-y-2">
         {decisions.map(row => (
-          <article key={row.id} aria-label={row.decision} className="rounded-lg border border-line p-3">
-            <p className="text-xs font-medium">{row.decision}</p>
-            {row.rationale && <p className="mt-1 text-xs leading-5 text-muted">{row.rationale}</p>}
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-              <span>{new Date(row.created_at).toLocaleDateString()}</span>
-              {linkedIds(row).map(id => {
+          <Card key={row.id} role="article" aria-label={row.decision} className="p-3">
+            <CardHeader
+              icon={<Gavel size={15} />}
+              title={row.decision}
+              meta={<><span>{new Date(row.created_at).toLocaleDateString()}</span>{linkedIds(row).map(id => {
                 const output = outputs.find(o => o.id === id);
-                return <span key={id} className="rounded-full bg-stonepanel px-1.5 py-0.5">{output?.title || `Output ${id}`}</span>;
-              })}
-            </div>
-          </article>
+                return <Badge key={id} tone="neutral">{output?.title || `Output ${id}`}</Badge>;
+              })}</>}
+            />
+            {row.rationale && <p className="mt-2 pl-11 text-xs leading-5 text-muted">{row.rationale}</p>}
+          </Card>
         ))}
       </div>
       {!readOnly && (

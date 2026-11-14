@@ -39,7 +39,7 @@ function TypeSpecimen({ family }: { family: string }) {
     <div className="my-1.5 rounded-md border border-line bg-white px-3 py-2" aria-label={`Type specimen for ${family}`}>
       <p className="truncate text-2xl leading-tight" style={{ fontFamily: stack }}>Aa Bb Rr 0123</p>
       <p className="mt-0.5 truncate text-sm" style={{ fontFamily: stack }}>The quick harbour light on brass and linen.</p>
-      <p className="mt-1 text-[11px] text-muted">Preview of {family}. Shows a fallback serif if the font isn&apos;t installed on this device.</p>
+      <p className="mt-1 text-xs text-muted">Preview of {family}. Shows a fallback serif if the font isn&apos;t installed on this device.</p>
     </div>
   );
 }
@@ -149,7 +149,7 @@ export function MarkdownText({ content, className }: { content: string; classNam
     } else if (trimmed.startsWith("> ")) {
       elements.push(<blockquote key={key++} className="my-3 border-l-2 border-accent pl-4 italic">{renderInline(trimmed.slice(2))}</blockquote>);
     } else if (trimmed.startsWith("### ")) {
-      elements.push(<h4 key={key++} className="mt-3 text-[13px] font-semibold">{renderInline(trimmed.slice(4))}</h4>);
+      elements.push(<h4 key={key++} className="mt-3 text-sm font-semibold">{renderInline(trimmed.slice(4))}</h4>);
     } else if (trimmed.startsWith("## ")) {
       elements.push(<h3 key={key++} className="display-title mt-4 text-lg">{renderInline(trimmed.slice(3))}</h3>);
     } else if (trimmed.startsWith("# ")) {

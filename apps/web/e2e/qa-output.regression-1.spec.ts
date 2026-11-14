@@ -31,7 +31,7 @@ async function openOutputs(page: Page) {
   await page.getByRole('tab',{name:/Outputs/}).click();
   await expect(outputPanel(page).getByText('Original output',{exact:true})).toBeVisible();
 }
-function outputCard(page: Page,title='Original output') {return outputPanel(page).getByText(title,{exact:true}).locator('..');}
+function outputCard(page: Page,title='Original output') {return outputPanel(page).getByText(title,{exact:true}).locator('xpath=ancestor::*[@data-output-id][1]');}
 
 // Regression: QA-011 — completing a save closed the editor and discarded newer output edits.
 // Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
@@ -160,13 +160,14 @@ test('late AI responses preserve text typed while the request was pending',async
 for(const format of [
   {label:'Markdown',path:'markdown',filename:'brandstack_export.md',message:'Export service unavailable'},
   {label:'Word',path:'docx',filename:'brandstack_export.docx',message:'Export failed'},
+  {label:'PDF',path:'pdf',filename:'brandstack_export.pdf',message:'Export service unavailable'},
 ]) {
   test(`${format.label} export failures surface and a retry downloads the file`,async ({page})=>{
     await mockOutputs(page);
     let attempts=0;
     await page.route(`**/api/projects/401/exports/${format.path}?*`,route=>{
       attempts++;
-      return route.fulfill(attempts===1 ? {status:503,contentType:'application/json',body:'{"detail":"Export service unavailable"}'} : {status:200,contentType:format.path==='docx' ? 'application/octet-stream' : 'text/markdown',body:'QA export payload'});
+      return route.fulfill(attempts===1 ? {status:503,contentType:'application/json',body:'{"detail":"Export service unavailable"}'} : {status:200,contentType:format.path==='pdf' ? 'application/pdf' : format.path==='docx' ? 'application/octet-stream' : 'text/markdown',body:'QA export payload'});
     });
     await openOutputs(page);
     const panel=outputPanel(page);
