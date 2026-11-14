@@ -18,7 +18,11 @@ Warm paper, deep green ink, editorial serif headings, and precise functional con
 
 ## Components
 
-`studio-button`, `studio-button-secondary`, `input`, `label`, `studio-card`, and `display-title` are defined in `apps/web/app/globals.css`. Theme colors live in `apps/web/tailwind.config.ts`.
+`studio-button`, `studio-button-secondary`, `input`, `label`, `studio-card`, and `display-title` are defined in `apps/web/app/globals.css`. Tailwind 4 theme colors are CSS-first in that file. Labels use sentence case.
+
+Shared interactive primitives live in `apps/web/components/ui`, using shadcn/ui and Radix. Chat compositions live in `components/ai-elements`, using the official AI Elements conversation, message, suggestions, attachment, and model-selection source. The prompt input is adapted to retain BrandStack's controlled drafts, upload processing, and SSE transport. See `components/ai-elements/NOTICE.md` for origins and adaptations.
+
+Keep legacy `text-muted` as secondary text. Use `bg-stonepanel` for quiet surfaces and `text-muted-foreground` in generated controls. Do not redefine `muted` as a surface or replace the studio palette with a starter theme.
 
 Use descriptive action labels. Every field needs an accessible name. Use visible focus rings, readable disabled states, and immediate pending feedback. Keep form drafts after failures and prevent duplicate submissions.
 
@@ -26,13 +30,15 @@ Use descriptive action labels. Every field needs an accessible name. Use visible
 
 The project collection has a bounded reading width of 1240px. Each row identifies the project, client/market, current focus, and progress. Search and filter controls remain available when the result set is empty.
 
-The desktop workspace has three independent areas: process, thinking, and saved outputs. Below 1280px, switch between panels using labeled controls. Keep the message composer and workflow completion controls reachable while their content scrolls. Use dynamic viewport height on mobile.
+The desktop workspace has a 232px workflow sidebar and a flexible main surface. Work, Brief, Outputs, and Sources have separate views. Below 1024px, workflow opens in a focused dialog. Keep conversation instances mounted when changing views; ongoing responses expose a reachable Stop action outside Work. Keep the composer and workflow completion controls reachable while their content scrolls. Use dynamic viewport height on mobile.
+
+AI options belong in a popover, conversation management in a menu/history dialog, and detailed tool traces in a disclosure. Chat uses a readable 16px markdown surface, quiet user messages, short suggestions, visible attachment removal, and a sticky composer. Open outputs as full reading documents and exports in a focused dialog, with failures visible inside that dialog.
 
 ## Interaction and recovery
 
 Separate loading, empty, and failed states. Provide retry or a clear next action for failures. Optional statistics must never block the project collection. Preserve drafts when changing thinking modes and while saving. AI text must stream reliably across arbitrary network boundaries, and Stop must work before response headers arrive.
 
-Model selection is a floating panel constrained to the viewport. Search receives focus on open; Escape and selection return focus to the trigger. Honor reduced-motion preferences.
+Model selection is a searchable AI Elements dialog constrained to the viewport. Search receives focus on open; arrow keys and Enter select a model; Escape and selection return focus to the trigger. Honor reduced-motion preferences. Never reset a prompt independently of the send lifecycle, and never submit on IME composition Enter.
 
 ## Client work and deliverables
 

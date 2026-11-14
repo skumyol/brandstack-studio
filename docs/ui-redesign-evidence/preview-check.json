@@ -1,0 +1,60 @@
+{
+  "checkedAt": "2026-11-13T18:26:19.402Z",
+  "scope": "Static concept only; not production UI acceptance",
+  "checks": [
+    "four viewport overflow and composer checks",
+    "draft retained across project view switch",
+    "dialog Escape restores focus",
+    "mobile workflow selection",
+    "output edit and local save",
+    "output history navigation",
+    "share visibility summary"
+  ],
+  "metrics": [
+    {
+      "width": 1440,
+      "overflow": false,
+      "composer": {
+        "x": 436,
+        "y": 738,
+        "width": 800,
+        "height": 120,
+        "bottom": 858
+      }
+    },
+    {
+      "width": 1280,
+      "overflow": false,
+      "composer": {
+        "x": 356,
+        "y": 738,
+        "width": 800,
+        "height": 120,
+        "bottom": 858
+      }
+    },
+    {
+      "width": 768,
+      "overflow": false,
+      "composer": {
+        "x": 32,
+        "y": 738,
+        "width": 704,
+        "height": 120,
+        "bottom": 858
+      }
+    },
+    {
+      "width": 375,
+      "overflow": false,
+      "composer": {
+        "x": 12,
+        "y": 674,
+        "width": 351,
+        "height": 130,
+        "bottom": 804
+      }
+    }
+  ],
+  "pageErrors": []
+}

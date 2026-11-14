@@ -61,7 +61,7 @@ Config comes from `app/core/config.py` (pydantic-settings, reads `.env`). The de
 
 - App Router pages: `app/projects/[projectId]` (studio workspace), `app/projects/[projectId]/present`, `app/client/[token]` (public client review, live presentation), and `app/settings`.
 - `lib/api.ts` is the single API client: the `api<T>()` helper plus all shared response types. Auth is cookie-based (`credentials: "include"`). The `getToken`/`setToken` functions are no-op stubs.
-- Workspace UI is in `components/workspace/`: three panes (process / thinking / saved outputs) that collapse into tabbed panels below 1280px. Client-facing UI is in `components/client/` and `components/presentation/`. `lib/presentation-ws.ts` handles live presentation sessions over WebSocket.
+- Workspace UI is in `components/workspace/`: a 232px workflow sidebar (dialog below 1024px) and Work / Brief / Outputs / Sources views. Keep visited conversations mounted across view changes so streams and drafts survive; background responses have a visible Stop control. Shared shadcn/Radix primitives are in `components/ui`; AI Elements chat compositions are in `components/ai-elements`. Client-facing UI is in `components/client/` and `components/presentation/`. `lib/presentation-ws.ts` handles live presentation sessions over WebSocket.
 - Playwright specs in `e2e/` mostly stub the backend with `page.route('**/api/**', ...)` (see the `mockStudio` helper pattern), so they don't need the API running.
 
 ### Tests
@@ -72,7 +72,7 @@ Routing policy is documented in `docs/release-checklist.md`: OpenRouter-first re
 
 ## Design and product docs
 
-- `DESIGN.md` is the UI design system: palette, Georgia display and Arial functional type, 6px/8px radii, layout breakpoints, and interaction and recovery rules. The shared component classes (`studio-button`, `studio-card`, `input`, `label`, `display-title`) are in `apps/web/app/globals.css`, and the theme colors are in `tailwind.config.ts`. UI changes should be verified at 375px, 768px, and 1440px.
+- `DESIGN.md` is the UI design system: palette, Georgia display and Arial functional type, 6px/8px radii, layout breakpoints, and interaction and recovery rules. The shared component classes (`studio-button`, `studio-card`, `input`, `label`, `display-title`) are in `apps/web/app/globals.css`, and Tailwind 4 theme colors are defined in `globals.css`. UI changes should be verified at 375px, 768px, and 1440px.
 - `docs/architecture.md` is the detailed module and data-model reference.
 - `docs/source-of-truth.md` covers the generator.
 - `docs/hermes-*.md` covers the sidecar.
