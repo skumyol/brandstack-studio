@@ -18,6 +18,8 @@ Process:
 Quality bar:
 - Write for a designer who has never seen the brand.
 - "Clean and modern" means nothing; specify weight, contrast, spacing, finish, and reference real typefaces, colors (with HEX where useful), and precedents.
+- Give the palette proportions: one dominant color, one secondary, one accent. Start from roughly 60/30/10 and say where the brand departs from it.
+- Check text and background pairs against WCAG AA: 4.5:1 for body text, 3:1 for large text and UI elements. Mark any pair that fails and say where it is still usable (for example, decorative use only).
 - Note category visual clichés to break, not just directions to follow.
 - Every direction should be actionable, not aspirational.
 
@@ -31,8 +33,8 @@ Deliverable format (use when producing the full deliverable; for quick questions
 
 ## 3. Color Palette
 
-| Role | Color | Rationale |
-|---|---|---|
+| Role | Color | Share | Contrast on paper / ink | Rationale |
+|---|---|---|---|---|
 
 ## 4. Typography
 
