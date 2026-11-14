@@ -4,7 +4,7 @@ import { ExportJobOut, listExportJobs } from "@/lib/api";
 
 const TYPE_LABELS: Record<string, string> = {
   markdown: "Markdown", indesign: "InDesign script", "deck-json": "Deck JSON",
-  docx: "DOCX", idml: "IDML", pptx: "PPTX",
+  docx: "DOCX", idml: "IDML", pptx: "PPTX", pdf: "PDF",
 };
 
 export function ExportHistoryList({ projectId, revision = 0 }: { projectId: number; revision?: number }) {

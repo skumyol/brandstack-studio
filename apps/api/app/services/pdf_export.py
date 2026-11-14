@@ -43,6 +43,8 @@ def _register_fonts() -> None:
         pdfmetrics.registerFontFamily(family, normal=names[0], bold=names[1], italic=names[2], boldItalic=names[3])
     pdfmetrics.registerFont(TTFont("StudioCJK", str(_FONTS / "noto-sans-tc-regular.ttf")))
     pdfmetrics.registerFontFamily("StudioCJK", normal="StudioCJK", bold="StudioCJK", italic="StudioCJK", boldItalic="StudioCJK")
+    # The supplemental subset retains spaces too: CJK line wrapping inserts
+    # them between runs, and omitting them produces missing-glyph boxes.
     pdfmetrics.registerFont(TTFont("StudioSC", str(_FONTS / "noto-sans-sc-fallback.ttf")))
     pdfmetrics.registerFontFamily("StudioSC", normal="StudioSC", bold="StudioSC", italic="StudioSC", boldItalic="StudioSC")
 

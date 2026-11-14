@@ -72,13 +72,16 @@ def test_bilingual_chat_survives_save_and_all_exports(client, auth_headers, proj
         "title": "命名方向 / Naming", "output_type": "naming", "content_markdown": content,
     })
     assert saved.status_code == 200
-    for format in ("markdown", "deck-json", "docx", "pptx", "idml", "indesign"):
+    for format in ("markdown", "deck-json", "docx", "pptx", "idml", "indesign", "pdf"):
         exported = client.post(f"/projects/{pid}/exports/{format}", headers=auth_headers)
         assert exported.status_code == 200
         (tmp_path / f"bilingual.{format}").write_bytes(exported.content)
         if format == "docx":
             doc = Document(io.BytesIO(exported.content))
             text = "\n".join(p.text for p in doc.paragraphs) + "\n".join(c.text for t in doc.tables for r in t.rows for c in r.cells)
+        elif format == "pdf":
+            from pypdf import PdfReader
+            text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(exported.content)).pages)
         elif format == "pptx":
             deck = Presentation(io.BytesIO(exported.content))
             text = "\n".join(shape.text for slide in deck.slides for shape in slide.shapes if shape.has_text_frame)
