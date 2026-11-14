@@ -43,13 +43,15 @@ def _register_fonts() -> None:
         pdfmetrics.registerFontFamily(family, normal=names[0], bold=names[1], italic=names[2], boldItalic=names[3])
     pdfmetrics.registerFont(TTFont("StudioCJK", str(_FONTS / "noto-sans-tc-regular.ttf")))
     pdfmetrics.registerFontFamily("StudioCJK", normal="StudioCJK", bold="StudioCJK", italic="StudioCJK", boldItalic="StudioCJK")
+    pdfmetrics.registerFont(TTFont("StudioSC", str(_FONTS / "noto-sans-sc-fallback.ttf")))
+    pdfmetrics.registerFontFamily("StudioSC", normal="StudioSC", bold="StudioSC", italic="StudioSC", boldItalic="StudioSC")
 
 
 def _text(text: str, font: str) -> str:
     """Escape all source markup and select an embedded fallback per glyph."""
     face = pdfmetrics.getFont(font).face
     coverage = getattr(face, "charToGlyph", None)
-    fallback = pdfmetrics.getFont("StudioCJK").face.charToGlyph
+    fallbacks = [(name, pdfmetrics.getFont(name).face.charToGlyph) for name in ("StudioCJK", "StudioSC")]
     result: list[str] = []
     segment: list[str] = []
     current = font
@@ -65,7 +67,7 @@ def _text(text: str, font: str) -> str:
         if ord(char) < 32 and char not in "\n\t":
             char = "\uFFFD"
         supported = ord(char) in coverage if coverage is not None else ord(char) < 128
-        selected = font if supported or ord(char) not in fallback else "StudioCJK"
+        selected = font if supported else next((name for name, glyphs in fallbacks if ord(char) in glyphs), font)
         if selected != current:
             flush()
             current = selected

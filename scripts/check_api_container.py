@@ -92,7 +92,7 @@ def main():
         project, _ = data('POST', '/projects', {'name': 'Container verification / 港畔'}, token)
         pid = project['id']
         output, _ = data('POST', f'/projects/{pid}/outputs', {'title': '命名 / Naming', 'output_type': 'naming', 'content_markdown': '# Naming / 命名\n\nHarbour House / 港畔\n\nBILINGUAL CONTAINER SENTINEL'}, token)
-        for format in ['markdown', 'deck-json', 'docx', 'pptx', 'idml', 'indesign']:
+        for format in ['markdown', 'deck-json', 'docx', 'pptx', 'idml', 'indesign', 'pdf']:
             raw, _ = request('POST', f'/projects/{pid}/exports/{format}', token=token)
             assert raw, f'Empty {format} export'
             if format == 'deck-json':
@@ -101,7 +101,13 @@ def main():
                 assert 'BILINGUAL CONTAINER SENTINEL' in ''.join(slide.get('body', '') for slide in deck['slides'])
             if format in ['docx', 'pptx', 'idml']:
                 assert raw.startswith(b'PK'), f'Invalid {format} archive'
-        print('PASS: HTTP sign-in, Secure/HttpOnly cookie, project persistence and all six bilingual export endpoints', flush=True)
+            if format == 'pdf':
+                from pypdf import PdfReader
+                from io import BytesIO
+                assert raw.startswith(b'%PDF-'), 'Invalid PDF document'
+                text = ''.join(page.extract_text() for page in PdfReader(BytesIO(raw)).pages)
+                assert 'BILINGUAL CONTAINER SENTINEL' in text and '港畔' in text
+        print('PASS: HTTP sign-in, Secure/HttpOnly cookie, project persistence and all seven bilingual export endpoints', flush=True)
         stream, headers = request('POST', f'/projects/{pid}/chat/stream', {'provider': 'mock', 'model': 'mock-brandstack', 'workflow_step': 'client_review', 'message': 'A container transport check.'}, token)
         assert 'text/event-stream' in headers.get('Content-Type', '')
         assert b'event: chunk' in stream and b'event: done' in stream and b'event: error' not in stream

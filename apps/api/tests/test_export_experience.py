@@ -73,14 +73,14 @@ def test_slide_headings_stay_with_their_explanation():
     assert all(not page.rstrip().endswith('## The opportunity') for page in pages)
 
 
-@pytest.mark.parametrize('format',['docx','pptx','idml'])
+@pytest.mark.parametrize('format',['docx','pptx','idml','pdf'])
 def test_unicode_project_names_download_safely(client,auth_headers,format):
     project=client.post('/projects',json={'name':'北京酒店 / Morrow House'},headers=auth_headers).json()
     response=client.post(f"/projects/{project['id']}/exports/{format}",headers=auth_headers)
     assert response.status_code==200
     assert "filename*=UTF-8''" in response.headers['content-disposition']
     assert '%E5%8C%97%E4%BA%AC' in response.headers['content-disposition']
-    assert response.content.startswith(b'PK')
+    assert response.content.startswith(b'%PDF-' if format == 'pdf' else b'PK')
 
 
 def test_idml_style_names_are_escaped_as_valid_xml():
@@ -162,7 +162,7 @@ process.stdin.on('end', () => {
     assert all(len(page['frames']) == 3 for page in rendered['pages'])
 
 
-EXPORT_FORMATS=['markdown','docx','pptx','idml','deck-json','indesign']
+EXPORT_FORMATS=['markdown','docx','pptx','idml','deck-json','indesign','pdf']
 
 
 def test_studio_exports_include_private_drafts_but_client_review_omits_them(client,auth_headers):
