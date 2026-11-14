@@ -5,14 +5,14 @@ import { useEffect, useState, useRef } from "react";
 type BriefField = { key: string; label: string; type: "text" | "textarea"; placeholder: string };
 type BriefSection = { section: string; fields: BriefField[] };
 
-export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved?: () => void }) {
+export function BriefEditor({ projectId, onSaved, standalone = false }: { projectId: number; onSaved?: () => void; standalone?: boolean }) {
   const [mode, setMode] = useState<"structured" | "markdown">("structured");
   const [sections, setSections] = useState<BriefSection[]>([]);
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({});
   const [markdown, setMarkdown] = useState("");
   const [saved, setSaved] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(standalone);
   const [savedFields, setSavedFields] = useState<Record<string, string>>({});
   const [savedMarkdown, setSavedMarkdown] = useState("");
   const [saving, setSaving] = useState(false);
@@ -111,7 +111,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
       noticeTimers.current.push(setTimeout(() => setSaved(false), 1600));
       onSaved?.();
     } catch (err) {
-      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not save the brief. Please try again.");
+      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not save the brief. Try again.");
     } finally {
       if (generation === generationRef.current) {
         savingRef.current = false;
@@ -192,7 +192,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
       noticeTimers.current.push(setTimeout(() => setSaved(false), 1600));
       void loadVersions();
     } catch (err) {
-      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not restore this version. Please try again.");
+      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not restore this version. Try again.");
     }
   }
 
@@ -215,7 +215,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
       setFieldValues(merged);
       setGenerateNotice(`AI filled ${count} field${count === 1 ? "" : "s"} from your conversations. Review and save when ready.`);
     } catch (err) {
-      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not draft the brief. Please try again.");
+      if (generation === generationRef.current) setError(err instanceof Error ? err.message : "Could not draft the brief. Try again.");
     } finally {
       if (generation === generationRef.current) {
         savingRef.current = false;
@@ -246,7 +246,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
 
   return (
     <div className="shrink-0 border-b border-line bg-white/35">
-      <div className="flex items-center justify-between px-4 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <button
           className="flex items-center gap-2 text-sm font-medium hover:opacity-70 transition"
           onClick={() => setExpanded(!expanded)}
@@ -266,7 +266,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
             <span className="text-xs font-medium text-amber-600">unsaved</span>
           )}
         </button>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {expanded && (
             <div className="flex rounded-md border border-line bg-white/60 p-0.5">
               <button
@@ -276,7 +276,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
               <button
                 className={`rounded px-2 py-0.5 text-xs font-medium transition ${mode === "markdown" ? "bg-ink text-paper" : "text-muted hover:text-ink"}`}
                 disabled={saving} onClick={() => setMode("markdown")}
-              >MD</button>
+              >Markdown</button>
             </div>
           )}
           {expanded && mode === "structured" && (
@@ -285,7 +285,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
               onClick={draftFromConversations}
               disabled={saving || generating}
               title="Fill empty brief fields from your brainstorm and chat conversations"
-            >{generating ? "Drafting…" : "Draft from conversations"}</button>
+            >{generating ? "Drafting…" : "Draft from chats"}</button>
           )}
           {expanded && (
             <button
@@ -308,7 +308,7 @@ export function BriefEditor({ projectId, onSaved }: { projectId: number; onSaved
 
       {error && <p role="alert" className="px-4 pb-2 text-xs text-red-700">{error}</p>}
       {expanded && (
-        <div className="max-h-[280px] overflow-y-auto px-4 pb-3">
+        <div className={`${standalone ? "mx-auto w-full max-w-4xl" : "max-h-[280px] overflow-y-auto"} px-4 pb-6`}>
           {generateNotice && <p role="status" className="mb-2 text-xs text-emerald-700">{generateNotice}</p>}
           {showVersions && (
             <div className="mb-3 max-h-40 space-y-1 overflow-y-auto rounded-md border border-line bg-white/60 p-2">

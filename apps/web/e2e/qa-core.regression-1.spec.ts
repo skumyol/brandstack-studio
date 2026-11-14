@@ -55,9 +55,9 @@ test('project cards remain usable when statistics fail', async ({page}, testInfo
 // Regression: QA-005 — project submission failures were unhandled and lost retry guidance.
 // Found by /qa on 2026-10-29. Report: docs/qa-audit-2026-10-29.md
 for (const failure of [
-  {status:429, body:{detail:'Rate limit exceeded',retry_after:30}, expected:'Please try again in 30 seconds.'},
+  {status:429, body:{detail:'Rate limit exceeded',retry_after:30}, expected:'Try again in 30 seconds.'},
   {status:422, body:{detail:[{loc:['body','name'],msg:'String should have at least 1 character'}]}, expected:'name: String should have at least 1 character'},
-  {status:503, body:'<html>proxy error</html>', expected:'Request failed (503). Please try again.'},
+  {status:503, body:'<html>proxy error</html>', expected:'Request failed (503). Try again.'},
 ]) {
   test(`project creation reports ${failure.status} and preserves a retryable form`, async ({page}, testInfo) => {
     const errors: string[] = [];
@@ -134,8 +134,8 @@ for (const mode of ['structured','markdown']) {
       await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({content_markdown:submitted.content_markdown || '# First edit'})});
     });
     await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
-    await page.getByRole('button',{name:/Project brief/}).click();
-    if(mode === 'markdown') await page.getByRole('button',{name:'MD',exact:true}).click();
+    await page.getByRole('tab',{name:'Brief',exact:true}).click();
+    if(mode === 'markdown') await page.getByRole('button',{name:'Markdown',exact:true}).click();
     const input=page.getByPlaceholder(mode === 'structured' ? 'Project name' : '# Project brief...',{exact:true});
     await input.fill('First edit');
     await page.getByRole('button',{name:'Save *',exact:true}).click();
@@ -167,7 +167,7 @@ test('failed brief saves retain editable text and allow retry',async ({page})=>{
     await route.fulfill({status:attempts === 1 ? 503 : 200,contentType:'application/json',body:attempts === 1 ? '{"detail":"Brief service unavailable"}' : '{"content_markdown":"# Preserved edit"}'});
   });
   await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
-  await page.getByRole('button',{name:/Project brief/}).click();
+  await page.getByRole('tab',{name:'Brief',exact:true}).click();
   await page.getByPlaceholder('Project name',{exact:true}).fill('Preserved edit');
   await page.getByRole('button',{name:'Save *',exact:true}).click();
   await expect(page.getByRole('main').getByRole('alert')).toContainText('Brief service unavailable');
@@ -181,7 +181,7 @@ test('AI brief refresh preserves manually cleared and edited fields',async ({pag
   let refresh=false;
   await page.route('**/api/projects/401/brief',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({content_markdown:'# Original',content_json:{fields:{project_name:refresh ? 'AI update' : 'Original'}}})}));
   await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
-  await page.getByRole('button',{name:/Project brief/}).click();
+  await page.getByRole('tab',{name:'Brief',exact:true}).click();
   await page.getByPlaceholder('Project name',{exact:true}).fill('');
   refresh=true;
   const response=page.waitForResponse('**/api/projects/401/brief');
@@ -246,13 +246,13 @@ test('workflow chat initializes on first visit and switching tabs preserves brai
   const brainstormLoaded=page.waitForResponse(response=>new URL(response.url()).pathname === '/api/projects/401/chat/messages');
   await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
   await brainstormLoaded;
-  await expect(page.getByRole('button',{name:/Project brief/})).toBeVisible();
+  await expect(page.getByRole('tab',{name:'Brief',exact:true})).toBeVisible();
   expect(threadRequests).toHaveLength(0);
-  await page.getByPlaceholder('Brainstorm anything...').fill('Keep this brainstorm draft');
+  await page.getByRole('textbox',{name:'Brainstorm message'}).fill('Keep this brainstorm draft');
   await page.getByRole('button',{name:'Chat',exact:true}).click();
-  await expect(page.getByRole('button',{name:'1 chat',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Chat history',exact:true})).toBeVisible();
   expect(threadRequests.length).toBeGreaterThan(0);
-  await page.locator('section').getByRole('button',{name:'Brainstorm',exact:true}).click();
-  await expect(page.getByPlaceholder('Brainstorm anything...')).toHaveValue('Keep this brainstorm draft');
+  await page.getByRole('button',{name:'Brainstorm',exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'Brainstorm message'})).toHaveValue('Keep this brainstorm draft');
   await page.screenshot({path:testInfo.outputPath('hidden-chat-after.png')});
 });

@@ -41,7 +41,7 @@ export function DecisionLogPanel({ projectId, outputs, readOnly = false }: { pro
       setDecisions(previous => [saved, ...previous]);
       setDecision(""); setRationale(""); setLinked(new Set()); setShowForm(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not save the decision. Please try again.");
+      setFormError(err instanceof Error ? err.message : "Could not save the decision. Try again.");
     } finally {
       pending.current = false; setSaving(false);
     }

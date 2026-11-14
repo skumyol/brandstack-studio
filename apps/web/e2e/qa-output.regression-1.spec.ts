@@ -28,6 +28,7 @@ function outputPanel(page: Page) {return page.getByRole('complementary').filter(
 async function openOutputs(page: Page) {
   await page.setViewportSize({width:1440,height:900});
   await page.goto('/projects/401',{waitUntil:'domcontentloaded'});
+  await page.getByRole('tab',{name:/Outputs/}).click();
   await expect(outputPanel(page).getByText('Original output',{exact:true})).toBeVisible();
 }
 function outputCard(page: Page,title='Original output') {return outputPanel(page).getByText(title,{exact:true}).locator('..');}
@@ -157,8 +158,8 @@ test('late AI responses preserve text typed while the request was pending',async
 });
 
 for(const format of [
-  {label:'MD',path:'markdown',filename:'brandstack_export.md',message:'Export service unavailable'},
-  {label:'DOCX',path:'docx',filename:'brandstack_export.docx',message:'Export failed'},
+  {label:'Markdown',path:'markdown',filename:'brandstack_export.md',message:'Export service unavailable'},
+  {label:'Word',path:'docx',filename:'brandstack_export.docx',message:'Export failed'},
 ]) {
   test(`${format.label} export failures surface and a retry downloads the file`,async ({page})=>{
     await mockOutputs(page);
@@ -170,10 +171,10 @@ for(const format of [
     await openOutputs(page);
     const panel=outputPanel(page);
     await panel.getByRole('button',{name:'Export',exact:true}).click();
-    await panel.getByRole('button',{name:format.label,exact:true}).click();
-    await expect(panel.getByRole('alert')).toContainText(format.message);
+    await page.getByRole('dialog',{name:'Export project'}).getByRole('button',{name:format.label,exact:true}).click();
+    await expect(page.getByRole('dialog',{name:'Export project'}).getByRole('alert')).toContainText(format.message);
     const download=page.waitForEvent('download');
-    await panel.getByRole('button',{name:format.label,exact:true}).click();
+    await page.getByRole('dialog',{name:'Export project'}).getByRole('button',{name:format.label,exact:true}).click();
     expect((await download).suggestedFilename()).toBe(format.filename);
   });
 }

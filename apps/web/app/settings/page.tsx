@@ -79,7 +79,7 @@ export default function SettingsPage() {
       });
       setBrandingNotice({ orgId, message: "Branding saved.", failed: false });
     } catch (err) {
-      setBrandingNotice({ orgId, message: err instanceof Error ? err.message : "Could not save branding. Please try again.", failed: true });
+      setBrandingNotice({ orgId, message: err instanceof Error ? err.message : "Could not save branding. Try again.", failed: true });
     } finally {
       brandingPending.current = false;
       setBrandingSaving("");
@@ -89,7 +89,7 @@ export default function SettingsPage() {
     let cancelled = false;
     function loadError(err: unknown, setError: (value: string) => void) {
       if (cancelled) return;
-      setError(err instanceof Error ? err.message : "Could not load settings. Please try again.");
+      setError(err instanceof Error ? err.message : "Could not load settings. Try again.");
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
     }
     setKeysLoading(true); setOrgsLoading(true); setModelsLoading(true);
@@ -128,7 +128,7 @@ export default function SettingsPage() {
       setKeys(previous => [...previous.filter(key => key.provider !== result.provider).map(key => result.is_default ? { ...key, is_default: false } : key), result]);
       setApiKey(""); setShowKeyForm(false); setKeyNotice("Provider key saved.");
     } catch (err) {
-      setKeyError(err instanceof Error ? err.message : "Could not save the provider key. Please try again.");
+      setKeyError(err instanceof Error ? err.message : "Could not save the provider key. Try again.");
     } finally {
       keyPending.current = false;
       setKeyAction("");
@@ -144,7 +144,7 @@ export default function SettingsPage() {
       setKeys(previous => previous.filter(key => key.id !== id));
       setKeyNotice("Provider key removed.");
     } catch (err) {
-      setKeyError(err instanceof Error ? err.message : "Could not remove the provider key. Please try again.");
+      setKeyError(err instanceof Error ? err.message : "Could not remove the provider key. Try again.");
     } finally {
       keyPending.current = false;
       setKeyAction("");
@@ -165,13 +165,13 @@ export default function SettingsPage() {
     <main className="min-h-screen">
       <TopNav />
       <div className="page-container max-w-[960px]">
-        <div className="label mb-4">Your studio / Settings</div>
-        <h1 className="display-title text-5xl sm:text-6xl">Make it your studio.</h1>
-        <p className="mt-4 text-sm leading-6 text-muted">Your client experience and the tools behind your thinking, in one place.</p>
+        <div className="label mb-4">Your studio</div>
+        <h1 className="display-title text-5xl sm:text-6xl">Set up your studio.</h1>
+        <p className="mt-4 text-sm leading-6 text-muted">Client portal branding, AI provider keys, prompts, team access, and project defaults.</p><nav aria-label="Settings sections" className="sticky top-0 z-10 mt-6 flex flex-wrap gap-1 border-b border-line bg-paper py-3">{[["branding-title","Studio"],["provider-keys-title","AI connections"],["prompt-overrides-title","Prompts"],["team-section","Team"],["templates-title","Templates"],["styles-title","Deck styles"]].map(([id,label]) => <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center rounded-md px-3 text-sm text-muted hover:bg-stonepanel hover:text-ink">{label}</a>)}</nav>
 
         <section aria-labelledby="branding-title" className="studio-card mt-10 p-6 sm:p-8">
           <h2 id="branding-title" className="text-xl font-medium">Client portal branding</h2>
-          <p className="mt-2 text-sm text-muted">Customize the white-labeled review experience for your clients.</p>
+          <p className="mt-2 text-sm text-muted">Set the logo, colors, and welcome message clients see on review links.</p>
           {orgsLoading && <p role="status" className="mt-3 text-sm text-muted">Loading organizations…</p>}
           {orgsError && <p role="alert" className="mt-3 text-sm text-red-700">{orgsError} <button disabled={!!keyAction || !!brandingSaving} className="underline" onClick={retryLoad}>Retry loading organizations</button></p>}
           {orgs.length > 0 ? <div className="mt-4 space-y-3">
@@ -204,12 +204,12 @@ export default function SettingsPage() {
           </div>}
         </section>
 
-        {selectedOrganization && <OrganizationTeam key={selectedOrganization.id} orgId={selectedOrganization.id} name={selectedOrganization.name} />}
+        {selectedOrganization && <div id="team-section" className="scroll-mt-24"><OrganizationTeam key={selectedOrganization.id} orgId={selectedOrganization.id} name={selectedOrganization.name} /></div>}
         {selectedOrganization && <StudioDefaults key={`defaults:${selectedOrganization.id}`} orgId={selectedOrganization.id} orgName={selectedOrganization.name} canManage={selectedOrganization.can_manage !== false} />}
 
         <section aria-labelledby="provider-keys-title" className="mt-10 space-y-4">
           <h2 id="provider-keys-title" className="text-xl font-medium">Provider keys</h2>
-          <p className="text-sm leading-6 text-muted">Connect your preferred AI providers. Keys are encrypted before storage.</p>
+          <p className="text-sm leading-6 text-muted">Add API keys for the AI providers you use. BrandStack encrypts each key before saving it.</p>
           {keysLoading && <p role="status" className="text-sm text-muted">Loading provider keys…</p>}
           {keysError && <p role="alert" className="text-sm text-red-700">{keysError} <button disabled={!!keyAction || !!brandingSaving} className="underline" onClick={retryLoad}>Retry loading provider keys</button></p>}
           {modelsError && <p role="alert" className="text-sm text-red-700">Could not load model choices. {modelsError} <button disabled={!!keyAction || !!brandingSaving} className="underline" onClick={retryLoad}>Retry loading models</button></p>}

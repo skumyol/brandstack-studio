@@ -86,15 +86,15 @@ test.describe('Project Workspace', () => {
 
   test('chat panel shows guided suggestion', async ({ page }) => {
     await page.getByRole('button', { name: 'Chat', exact: true }).click();
-    await expect(page.getByRole('button', { name: '1 chat' })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: 'Chat history' })).toBeVisible({ timeout: 5000 });
     await expect(page.getByRole('button', { name: /Turn what we know into a working project brief/ })).toBeVisible({ timeout: 5000 });
-    await expect(page.getByText('Next up: Context / Site Reading')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText('Next: Context / Site Reading',{exact:true})).toBeVisible({ timeout: 5000 });
   });
 
   test('mobile workspace navigation exposes each panel', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await expect(page.getByRole('button', { name: /^workspace$/i })).toBeVisible();
-    await page.getByRole('button', { name: /^outputs$/i }).click();
+    await expect(page.getByRole('tab', { name: 'Work',exact:true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Sources',exact:true }).click();
     await expect(page.getByRole('button', { name: 'Upload source' })).toBeVisible();
     await page.getByRole('button', { name: /^workflow$/i }).click();
     await expect(page.getByRole('button', { name: /01 Project Intake Active/ })).toBeVisible();
@@ -105,14 +105,16 @@ test.describe('Project Workspace', () => {
   });
 
   test('export buttons are visible', async ({ page }) => {
+    await page.getByRole('tab',{name:/Outputs/}).click();
     await page.getByRole('button', { name: 'Export' }).click();
-    await expect(page.getByRole('button', { name: 'MD', exact: true })).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole('button', { name: 'DOCX' })).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole('button', { name: 'JSON', exact: true })).toBeVisible({ timeout: 5000 });
-    await expect(page.getByRole('button', { name: 'IDJS' })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: 'Markdown', exact: true })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: 'Word' })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: 'Deck JSON', exact: true })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: 'InDesign script' })).toBeVisible({ timeout: 5000 });
   });
 
   test('export template and style selectors are visible', async ({ page }) => {
+    await page.getByRole('tab',{name:/Outputs/}).click();
     await page.getByRole('button', { name: 'Export' }).click();
     const allSelects = page.locator('select');
     const count = await allSelects.count();

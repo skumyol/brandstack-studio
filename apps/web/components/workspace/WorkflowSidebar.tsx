@@ -99,7 +99,7 @@ function SortableStep({
             </span>
           )}
         </span>
-        <span className={`rounded-full px-1.5 py-0.5 text-xs ${isActive ? "bg-paper/20 text-paper" : statusClasses[step.status]}`}>
+        <span className={`rounded-full px-1.5 py-0.5 text-xs ${isActive ? "bg-paper/20 text-paper" : "sr-only"}`}>
           {statusLabels[step.status]}
         </span>
       </button>
@@ -205,7 +205,7 @@ export function WorkflowSidebar({
       });
       await onStepsChanged();
     } catch (err) {
-      setError("Could not reorder steps. Please try again.");
+      setError("Could not reorder steps. Try again.");
       setLocalSteps(steps);
     } finally {
       operation.current = false;
@@ -227,7 +227,7 @@ export function WorkflowSidebar({
       await onStepsChanged();
     } catch (err) {
       console.error("Add step failed:", err);
-      setError("Could not add the step. Please try again.");
+      setError("Could not add the step. Try again.");
     } finally {
       operation.current = false;
       setSaving(false);
@@ -278,7 +278,7 @@ export function WorkflowSidebar({
   return (
     <aside className="workspace-scroll flex h-full min-h-0 flex-col overflow-hidden border-r border-line bg-paper p-4" aria-label="Project workflow">
       <div className="mb-2 flex items-center justify-between">
-        <span className="label">The process</span>
+        <span className="text-sm font-semibold">Workflow</span>
         <button
           className={`rounded-md px-2 py-0.5 text-xs font-medium transition ${editMode ? "bg-accent text-white" : "text-muted hover:text-ink hover:bg-white/60"}`}
           onClick={toggleEditMode} disabled={saving || busy}
@@ -287,7 +287,7 @@ export function WorkflowSidebar({
           {editMode ? "Done" : "Edit"}
         </button>
       </div>
-      <div className="mb-5"><p className="text-sm font-medium">Your brand, step by step.</p><p className="mt-1 text-xs text-muted">{steps.filter(s => s.status === "completed").length} of {steps.length} steps completed</p></div>
+      <div className="mb-5"><p className="mt-1 text-xs text-muted">{steps.filter(s => s.status === "completed").length} of {steps.length} steps completed</p></div>
       {error && <p role="alert" className="mb-3 rounded-md bg-red-50 p-2 text-xs text-red-700">{error}</p>}
       {removeKey && <div className="mb-3 rounded-md border border-line bg-white p-3"><p className="text-xs">Remove this step from the workflow?</p><div className="mt-3 flex gap-3"><button disabled={saving} className="text-xs text-red-700" onClick={async () => { await handleRemoveStep(removeKey); setRemoveKey(null); }}>Remove step</button><button className="text-xs text-muted" onClick={() => setRemoveKey(null)}>Cancel</button></div></div>}
       <div ref={listRef} className="workspace-scroll min-h-0 flex-1 overflow-y-auto">
@@ -360,7 +360,7 @@ export function WorkflowSidebar({
           <p className="truncate text-xs font-medium" title={current.label}>{current.label} <span className="font-normal text-muted">· {statusLabels[current.status]}</span></p>
           {onOpenWorkspace && <button className="studio-button-secondary min-h-11 w-full text-xs xl:hidden" onClick={onOpenWorkspace}>Open step workspace</button>}
           {current.status !== "completed" && current.status !== "skipped" && (
-            <div className="grid grid-cols-2 gap-2" aria-label={`Plan for ${current.label}`}>
+            <details className="text-sm"><summary className="min-h-10 cursor-pointer py-2 text-muted">Step details</summary><div className="grid gap-3 pt-2" aria-label={`Plan for ${current.label}`}>
               <label className="min-w-0 text-[11px] text-muted">Owner
                 <select aria-label="Step owner" className="input mt-1 w-full px-2 py-1 text-xs" disabled={planSaving || busy}
                   value={current.assignee_id ?? ""}
@@ -374,12 +374,12 @@ export function WorkflowSidebar({
                   value={current.due_date || ""}
                   onChange={e => savePlan(current.step_key, { due_date: e.target.value || null })} />
               </label>
-            </div>
+            </div></details>
           )}
           {current.status === "blocked" && (
             <>
               <div className="rounded-lg bg-white/50 p-2 text-xs leading-relaxed text-muted">
-                This step is upcoming. You can start it now and work on it alongside the current step. Earlier steps stay open.
+                Start this step alongside the current work.
               </div>
               <button className="studio-button-secondary w-full py-1.5 text-xs" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "active")}>Start this step now</button>
             </>
@@ -387,12 +387,9 @@ export function WorkflowSidebar({
           {(current.status === "active" || current.status === "in_progress") && (
             <>
               <div className="rounded-lg bg-white/50 p-2 text-xs leading-relaxed text-muted">
-                {current.status === "in_progress"
-                  ? "Started early, in parallel with the main step. Mark it complete when the work is agreed."
-                  : "Marking complete moves the project on to the next open step. Chat history and saved outputs are kept."}
-                {current.status === "active" && nextStep && <span className="mt-1 block text-ink">Next: <span className="font-medium">{nextStep.label}</span></span>}
+                {current.status === "in_progress" ? "Working in parallel" : nextStep ? `Next: ${nextStep.label}` : "Final step"}
               </div>
-              <button className="studio-button w-full text-xs py-1.5" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "completed")}>{busy ? "Completing…" : current.status === "active" ? "Mark complete & continue →" : "Mark complete"}</button>
+              <button className="studio-button w-full text-xs py-1.5" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "completed")}>{busy ? "Completing…" : current.status === "active" ? "Complete step" : "Complete step"}</button>
               <button className="w-full text-xs text-muted hover:text-ink" disabled={busy || saving} onClick={() => onStatusChange(current.step_key, "skipped")}>Skip step</button>
             </>
           )}

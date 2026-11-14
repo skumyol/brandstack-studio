@@ -48,7 +48,7 @@ function ClientReview({ token }: { token: string }) {
       setView(result); setAccessFailed(false);
     }).catch(err => {
       if (cancelled) return;
-      setLoadError(err instanceof Error ? err.message : "Could not open the review. Please try again.");
+      setLoadError(err instanceof Error ? err.message : "Could not open the review. Try again.");
       setAccessFailed(err instanceof ApiError && [403,404].includes(err.status));
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -80,7 +80,7 @@ function ClientReview({ token }: { token: string }) {
         setNotice("Your comment was sent to the studio.");
       } else setNotice("Your comment was sent. Your newer draft is still here.");
       void refreshFeedback();
-    } catch (err) { if (mounted.current) setCommentErrors(previous => ({ ...previous, [outputId]: err instanceof Error ? err.message : "Could not send your comment. Please try again." })); }
+    } catch (err) { if (mounted.current) setCommentErrors(previous => ({ ...previous, [outputId]: err instanceof Error ? err.message : "Could not send your comment. Try again." })); }
     finally { pending.current.delete(outputId); if (mounted.current) setSending(previous => ({ ...previous, [outputId]: false })); }
   }
   async function sign(name: string, notes: string) {
@@ -105,7 +105,7 @@ function ClientReview({ token }: { token: string }) {
     </div></div>
     <div className="mx-auto max-w-[1200px] px-5 py-10 sm:px-10 sm:py-14">
       <header className="mb-12 grid gap-7 lg:grid-cols-[minmax(0,1fr)_240px] lg:items-end">
-        <div><p className="mb-4 text-xs uppercase tracking-[.14em]">{view.project_type} branding / Shared with you</p><h1 className="display-title max-w-3xl break-words text-5xl sm:text-6xl">{view.project_name}</h1><p className="mt-6 max-w-2xl text-base leading-7 opacity-80">{view.welcome_message || "Review the direction, share your thoughts, and help shape what comes next."}</p></div>
+        <div><p className="mb-4 text-xs uppercase tracking-[.14em]">{view.project_type} branding / Shared with you</p><h1 className="display-title max-w-3xl break-words text-5xl sm:text-6xl">{view.project_name}</h1><p className="mt-6 max-w-2xl text-base leading-7 opacity-80">{view.welcome_message || "Read each direction and tell the studio what you think."}</p></div>
         <div><Link className="studio-button-secondary w-full" href={`/client/${token}/presentation`}>Guided presentation<ArrowUpRight size={16} aria-hidden="true" /></Link><p className="mt-3 text-center text-xs">{approved} of {view.outputs.length} outputs approved</p></div>
       </header>
       {loadError && <p role="alert" className="mb-5 rounded-md bg-red-50 p-4 text-sm text-red-700">{loadError} <button className="underline" onClick={() => setAttempt(value => value + 1)}>Retry review</button></p>}
@@ -121,7 +121,7 @@ function ClientReview({ token }: { token: string }) {
               {commentOpen.has(output.id) && <form className="mt-5" onSubmit={event => { event.preventDefault(); void sendComment(output.id); }} aria-busy={!!sending[output.id]}><label htmlFor={`comment-${output.id}`} className="label">Comment on {output.title}</label><textarea autoFocus id={`comment-${output.id}`} rows={3} required className="input mt-2" value={drafts[output.id] || ""} onChange={e => updateDraft(output.id,e.target.value)} placeholder="What feels right? What needs another look?" />{commentErrors[output.id] && <p role="alert" className="mt-3 text-sm text-red-700">{commentErrors[output.id]}</p>}<div className="mt-3 flex gap-3"><button className="studio-button" disabled={!!sending[output.id] || !drafts[output.id]?.trim()}>{sending[output.id] ? "Sending…" : "Send comment"}</button><button type="button" className="studio-button-secondary" disabled={!!sending[output.id]} onClick={() => setCommentOpen(previous => { const next = new Set(previous); next.delete(output.id); return next; })}>Close draft</button></div></form>}
             </div>}</div>}
           </article>)}
-          {!view.outputs.length && <div className="rounded-lg border border-dashed border-line bg-white p-8 text-ink"><FileText size={28} strokeWidth={1.25} className="mb-5 text-accent" aria-hidden="true" /><h2 className="display-title text-3xl">The work is taking shape.</h2><p className="mt-4 text-sm leading-6 text-muted">There are no shared outputs yet. Your studio will let you know when the first direction is ready.</p></div>}
+          {!view.outputs.length && <div className="rounded-lg border border-dashed border-line bg-white p-8 text-ink"><FileText size={28} strokeWidth={1.25} className="mb-5 text-accent" aria-hidden="true" /><h2 className="display-title text-3xl">Nothing shared yet.</h2><p className="mt-4 text-sm leading-6 text-muted">The studio has not shared any work yet. You will hear from them when the first direction is ready.</p></div>}
           <section id="feedback-history" aria-labelledby="feedback-heading" className="scroll-mt-6 rounded-lg border border-line bg-white p-5 text-ink sm:p-7"><h2 id="feedback-heading" className="text-xl font-medium">Feedback history</h2>{feedbackLoading && <p role="status" className="mt-4 text-sm text-muted">Loading feedback…</p>}{feedbackError && <p role="alert" className="mt-4 text-sm text-red-700">{feedbackError} <button className="underline" onClick={() => void refreshFeedback()}>Retry feedback</button></p>}{!feedbackLoading && !feedbackError && !feedback.length && <p className="mt-4 text-sm leading-6 text-muted">No feedback yet. Comments and decisions shared with the studio will appear here.</p>}
             <div className="mt-5 space-y-4">{feedback.map(item => <div key={item.id} className="border-t border-line pt-4"><div className="flex flex-wrap items-center gap-2 text-xs text-muted"><span className="font-medium text-ink">{actionLabel[item.action] || item.action}</span>{item.output_document_id && <><span aria-hidden="true">/</span><span>{view.outputs.find(output => output.id === item.output_document_id)?.title || "Project direction"}</span></>}</div><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6">{item.feedback_text || "Decision recorded."}</p></div>)}</div>
           </section>

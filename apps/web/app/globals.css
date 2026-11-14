@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@source "../node_modules/streamdown/dist/*.js";
 
 @theme {
   --color-paper: #F7F7F2;
@@ -7,6 +9,20 @@
   --color-muted: #666D65;
   --color-line: #DCDFD5;
   --color-accent: #365B47;
+  --color-background: #FFFFFF;
+  --color-foreground: #202D28;
+  --color-primary: #365B47;
+  --color-primary-foreground: #FFFFFF;
+  --color-secondary: #EEEFE8;
+  --color-secondary-foreground: #202D28;
+  --color-muted-foreground: #666D65;
+  --color-accent-foreground: #202D28;
+  --color-popover: #FFFFFF;
+  --color-popover-foreground: #202D28;
+  --color-border: #DCDFD5;
+  --color-input: #DCDFD5;
+  --color-ring: #365B47;
+  --color-destructive: #A03228;
   --shadow-studio: 0 2px 8px rgba(32,45,40,0.025);
 }
 
@@ -30,7 +46,7 @@
   .studio-button { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-ink px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent; }
   .studio-button-secondary { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-line bg-white px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-accent hover:bg-stonepanel; }
   .input { @apply min-h-11 w-full rounded-md border border-line bg-white px-3 py-2.5 text-sm text-ink outline-none transition-colors placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:bg-stonepanel; }
-  .label { @apply text-xs font-medium uppercase tracking-[0.12em] text-muted; }
+  .label { @apply text-xs font-medium text-muted; }
   .display-title { font-family: Georgia, 'Times New Roman', serif; font-weight: 400; letter-spacing: -.045em; line-height: 1.08; }
   .page-container { @apply mx-auto w-full max-w-[1240px] px-5 py-8 sm:px-10 sm:py-12; }
   .nav-link { @apply inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-sm text-muted transition-colors hover:bg-stonepanel hover:text-ink; }
@@ -47,10 +63,28 @@
   .workspace-tabs button { @apply min-h-10 rounded-md px-4 text-sm font-medium; }
   .workspace-toolbar { @apply flex flex-wrap items-center gap-2; }
   .workspace-scroll { scrollbar-width: thin; scrollbar-color: #C9CEC2 transparent; }
+  .chat-toolbar { @apply flex min-h-14 shrink-0 items-center gap-1 border-b border-line bg-white px-4 sm:px-6; }
+  .chat-reading { @apply relative mx-auto w-full max-w-[850px] px-4 py-6 sm:px-8 sm:py-8; min-height: 100%; }
+  .chat-empty { @apply h-auto min-h-64 items-start justify-start gap-2 px-0 py-8 text-left sm:py-12; }
+  .chat-composer-area { @apply shrink-0 bg-white px-3 pb-3 pt-2 sm:px-8 sm:pb-5; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .prompt-input { @apply mx-auto w-full max-w-[800px] overflow-hidden rounded-xl border border-[#B8C4B7] bg-white shadow-studio transition-shadow focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/10; }
+  .prompt-input-textarea { @apply block max-h-[160px] min-h-[64px] w-full resize-none border-0 bg-transparent px-4 py-4 text-base leading-6 text-ink outline-none placeholder:text-muted disabled:opacity-60; }
+  .chat-response { @apply min-w-0 text-base leading-7; overflow-wrap: anywhere; }
+  .chat-response h1, .chat-response h2 { @apply mb-4 mt-6 text-xl font-semibold leading-snug tracking-tight; }
+  .chat-response h3, .chat-response h4 { @apply mb-2 mt-5 text-base font-semibold; }
+  .chat-response p { @apply my-3; }
+  .chat-response ul, .chat-response ol { @apply my-3 space-y-2 pl-6; }
+  .chat-response ul { list-style-type: disc; }
+  .chat-response ol { list-style-type: decimal; }
+  .chat-response table { @apply w-full text-sm; }
+  .chat-response th, .chat-response td { @apply border border-line px-3 py-2 text-left; }
+  .chat-response a { @apply text-accent underline underline-offset-4; }
+  .chat-response pre { @apply max-w-full overflow-x-auto rounded-lg bg-paper p-4 text-sm; }
+  .chat-response > :first-child { margin-top: 0; }
 }
 @media (max-width: 640px) {
   input:not([type=checkbox]):not([type=color]), select, textarea { font-size: 16px; }
-  .workspace button { min-height: 36px; }
+  .workspace button { min-height: 44px; }
   .workspace .studio-button, .workspace .studio-button-secondary { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {

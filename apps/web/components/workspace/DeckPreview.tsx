@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
 import { api } from "@/lib/api";
+import { PanelsTopLeft } from "lucide-react";
 
 type Slide = {
   slide_type?: string;
@@ -20,7 +21,7 @@ type DeckJSON = {
   slides: Slide[];
 };
 
-export function DeckPreview({ projectId }: { projectId: number }) {
+export function DeckPreview({ projectId, compact = false }: { projectId: number; compact?: boolean }) {
   const [error, setError] = useState("");
   const [confirmClose, setConfirmClose] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -59,7 +60,7 @@ export function DeckPreview({ projectId }: { projectId: number }) {
       setOpen(true);
       setDirty(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load the deck. Please try again.");
+      setError(e instanceof Error ? e.message : "Could not load the deck. Try again.");
     } finally { pending.current = false; setLoading(false); }
   }
 
@@ -139,8 +140,8 @@ export function DeckPreview({ projectId }: { projectId: number }) {
 
   if (!open) {
     return (
-      <div className="max-w-[240px] shrink-0 text-right"><button className="studio-button-secondary whitespace-nowrap text-xs" ref={triggerRef} onClick={loadDeck} disabled={loading}>
-        {loading ? "Loading…" : "Preview deck"}
+      <div className="max-w-[240px] shrink-0 text-right"><button aria-label="Preview deck" className="studio-button-secondary gap-2 whitespace-nowrap px-3 text-xs" ref={triggerRef} onClick={loadDeck} disabled={loading}>
+        {loading ? "Loading…" : <><PanelsTopLeft size={16} aria-hidden="true"/><span className={compact ? "hidden sm:inline" : ""}>Preview deck</span></>}
       </button>{error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}</div>
     );
   }
@@ -160,10 +161,10 @@ export function DeckPreview({ projectId }: { projectId: number }) {
         </div>
         <div className="flex items-center gap-3">
           <button className="text-xs text-paper/60 hover:text-paper" onClick={downloadDeck} disabled={!deck}>Download JSON</button>
-          <button className="text-paper/80 hover:text-paper" onClick={closePreview}>Close ✕</button>
+          <button className="text-paper/80 hover:text-paper" onClick={closePreview}>Close</button>
         </div>
       </div>
-      {confirmClose && <div className="flex flex-wrap items-center gap-3 bg-paper px-5 py-3 text-sm text-ink"><p>Download JSON to keep your edits before closing.</p><button className="studio-button-secondary" onClick={() => setConfirmClose(false)}>Keep editing</button><button className="studio-button" onClick={downloadDeck}>Download JSON</button><button className="text-red-700 underline" onClick={() => { setConfirmClose(false); setOpen(false); }}>Discard edits</button></div>}
+      {confirmClose && <div className="flex flex-wrap items-center gap-3 bg-paper px-5 py-3 text-sm text-ink"><p>Download JSON to keep your edits before closing.</p><button className="studio-button-secondary gap-2 px-3" onClick={() => setConfirmClose(false)}>Keep editing</button><button className="studio-button" onClick={downloadDeck}>Download JSON</button><button className="text-red-700 underline" onClick={() => { setConfirmClose(false); setOpen(false); }}>Discard edits</button></div>}
       <p className="px-5 pb-4 text-xs text-paper/70">Preview edits are local to this view. Download JSON to keep them.</p>
       <div className="flex-1 overflow-auto px-6 pb-8" onClick={e => e.stopPropagation()}>
         <div className="mx-auto max-w-4xl space-y-6">

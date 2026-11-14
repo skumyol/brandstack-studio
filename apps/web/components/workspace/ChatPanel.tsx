@@ -1,12 +1,21 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
 import { responseError, api, ChatMessageOut, ChatThread, ModelInfo, getHermesStatus, classifyIntent } from "@/lib/api";
-import { Image as ImageIcon, Paperclip, Send, Square, Save, Plus, Trash2, MessageSquare, X, RotateCcw, Sparkles } from "lucide-react";
+import { Copy, MoreHorizontal, History, Search, Image as ImageIcon, Paperclip, Send, Square, Save, Plus, Trash2, MessageSquare, X, RotateCcw, Sparkles } from "lucide-react";
 import { UploadedFile, validateFile, processFile } from "@/lib/upload";
 import { UploadPreview, DropZoneOverlay } from "./UploadPreview";
 import { MarkdownText } from "./MarkdownText";
 import { ModelPicker } from "./ModelPicker";
 import { AIConnectionNotice, useAIConnection } from "./AIConnectionNotice";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { Message as AIMessage, MessageContent, MessageResponse, MessageActions, MessageAction } from "@/components/ai-elements/message";
+import { Conversation, ConversationEmptyState, ConversationScrollButton } from "@/components/ai-elements/conversation";
+import type { StickToBottomContext } from "use-stick-to-bottom";
+import { Suggestion } from "@/components/ai-elements/suggestion";
+import { PromptInput, PromptInputTextarea, PromptInputFooter, PromptInputTools, PromptInputButton, PromptInputSubmit } from "@/components/ai-elements/prompt-input";
+import { ChatPreferences } from "./ChatPreferences";
 
 const agents = [
   { id: "brand_strategist", label: "Brand Strategist", desc: "Positioning, architecture, strategy" },
@@ -17,8 +26,8 @@ const agents = [
   { id: "client_partner", label: "Client Partner", desc: "Frame work for client approval" },
   { id: "project_manager", label: "Project Manager", desc: "Scope, timeline, actions, decisions" },
   { id: "red_team_critic", label: "Red Team Critic", desc: "Challenge weak logic, cliches, risks" },
-  { id: "hermes", label: "Generalist (Hermes)", desc: "All-round brand agent that can use skills and tools" },
-  { id: "auto", label: "Auto: pick for me", desc: "Reads your message and chooses the best-suited agent" },
+  { id: "hermes", label: "Generalist (Hermes)", desc: "General brand agent that can call skills and tools" },
+  { id: "auto", label: "Auto: pick for me", desc: "Picks an agent based on your message" },
 ];
 
 const STEP_AGENT_MAP: Record<string, string> = {
@@ -59,8 +68,14 @@ interface Message {
   };
 }
 
-export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: number; activeStep: string; onSaveOutput: (content: string) => Promise<void> }) {
+export function ChatPanel({ projectId, activeStep, onSaveOutput, onActivityChange }: { projectId: number; activeStep: string; onSaveOutput: (content: string) => Promise<void>; onActivityChange?: (active: boolean, stop: () => void) => void }) {
   const connection = useAIConnection();
+  const conversationRef = useRef<StickToBottomContext>(null);
+  const [copyNotice, setCopyNotice] = useState("");
+  const historyTrigger = useRef<HTMLButtonElement>(null);
+  const actionsTrigger = useRef<HTMLButtonElement>(null);
+  const [searchError, setSearchError] = useState("");
+  const [hasSearched, setHasSearched] = useState(false);
   const [provider, setProvider] = useState("auto");
   const [model, setModel] = useState("auto");
   const [agent, setAgent] = useState("brand_strategist");
@@ -68,6 +83,10 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   const [message, setMessage] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [streaming, setStreaming] = useState(false);
+  useEffect(() => {
+    onActivityChange?.(streaming, cancelStream);
+    return () => onActivityChange?.(false, () => {});
+  }, [streaming, onActivityChange]);
   const [savingIdx, setSavingIdx] = useState<number | null>(null);
   const [savedIdx, setSavedIdx] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,6 +203,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
         const box = scrollBox.current;
         prependScroll.current = box ? { height: box.scrollHeight, top: box.scrollTop } : null;
         shouldScroll.current = false;
+        conversationRef.current?.stopScroll();
         setMessages(prev => [
           ...more.map(m => ({ role: m.role, content: m.content, preview: m.provider === "mock", metadata: { provider: m.provider, model: m.model, agent: m.agent } })),
           ...prev,
@@ -750,7 +770,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
       }
     } catch (err: any) {
       if (!isCurrent()) return;
-      if (err.name !== "AbortError") setError(err.message || "Could not resume the response. Please try again.");
+      if (err.name !== "AbortError") setError(err.message || "Could not resume the response. Try again.");
       setMessages(prev => prev.map(m => m.streaming ? { ...m, streaming: false } : m));
     } finally {
       if (isCurrent()) {
@@ -844,11 +864,13 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
   async function runSearch() {
     if (!searchQuery.trim()) return;
     setSearching(true);
+    setSearchError("");
+    setHasSearched(true);
     try {
       const res = await api<{ query: string; results: typeof searchResults }>(`/projects/search-context?q=${encodeURIComponent(searchQuery)}`);
       setSearchResults(res.results);
     } catch (err: any) {
-      setError(err.message || "Search failed");
+      setSearchError(err.message || "Search failed");
     } finally {
       setSearching(false);
     }
@@ -859,66 +881,26 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
     { label: "Full deliverable", prompt: `Produce the full ${stepLabel} deliverable in the step format, using the brief, saved outputs, and everything we've discussed.` },
     { label: "Sharpen", prompt: "Make this sharper and more specific to this project: cut generic language, add concrete project truths, and keep the same structure." },
     { label: "Red-team it", prompt: "Red-team this: what would a skeptical client or operator challenge first? Be specific, then suggest fixes." },
-    { label: "Client-ready short version", prompt: "Give me a client-ready short version of this, under 120 words." },
+    { label: "Shorten for client", prompt: "Give me a client-ready short version of this, under 120 words." },
   ];
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 border-b border-line bg-white px-4 py-3">
-        <div className="workspace-toolbar">
-          <span className="h-2 w-2 rounded-full bg-accent"></span>
-          <ModelPicker
-            provider={provider}
-            model={model}
-            models={availableModels}
-            disabled={streaming || agent === "hermes"}
-            title={agent === "hermes" ? "Hermes manages its own provider" : "Model selection. Auto picks the best model for each workflow step"}
-            onChange={(p, m) => { setProvider(p); setModel(m); }}
-          />
-          <div className="ml-auto flex min-w-0 items-center gap-1.5">
-            {(() => { const a = agents.find(x => x.id === agent); return a ? <span className="hidden truncate whitespace-nowrap text-xs text-muted xl:inline">{a.desc}</span> : null; })()}
-            <select aria-label="Agent" className="input max-w-[11rem] px-2 py-0.5 text-xs sm:max-w-none" value={agent} onChange={e => setAgent(e.target.value)} disabled={streaming || classifying} title={agents.find(x => x.id === agent)?.desc || "Each agent persona has different expertise"}>
-              {agents.filter(a => a.id !== "hermes" || hermesEnabled).map(a => <option key={a.id} value={a.id}>{a.id === STEP_AGENT_MAP[activeStep] ? `${a.label} (recommended)` : a.label}</option>)}
-            </select>
-            {classifying && <span className="text-xs text-accent animate-pulse">Choosing an agent…</span>}
-          </div>
-        </div>
-        <div className="mt-1 flex items-center gap-1.5">
-          <button
-            className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-xs text-muted hover:text-ink hover:bg-white transition"
-            onClick={() => setShowThreadList(!showThreadList)}
-            disabled={streaming}
-          >
-            <MessageSquare className="h-3 w-3" />
-            {threads.length > 1 ? `${threads.length} chats` : "1 chat"}
-          </button>
-          <button
-            className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-xs text-muted hover:text-ink hover:bg-white transition"
-            onClick={newChat}
-            disabled={streaming || threadBusy || historyLoading}
-            title="Start a new conversation. Old chat is preserved"
-          >
-            <Plus className="h-3 w-3" /> New
-          </button>
-          {activeThreadId != null && (
-            <button
-              className="flex items-center gap-1 rounded-full border border-line bg-white/60 px-2 py-0.5 text-xs text-muted hover:text-red-600 hover:bg-white transition"
-              onClick={clearChat}
-              disabled={streaming || threadBusy || historyLoading || messages.length === 0}
-              title="Delete all messages in this chat"
-            >
-              <Trash2 className="h-3 w-3" /> Clear
-            </button>
-          )}
-          <button className="ml-auto text-xs text-muted hover:text-ink" onClick={() => setShowSearch(!showSearch)} disabled={streaming} aria-expanded={showSearch}>Search projects</button>
-        </div>
+      <div className="chat-toolbar">
+        <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{threads.find(thread => thread.id === activeThreadId)?.title || "Strategy conversation"}</p></div>
+        <Button variant="ghost" size="icon" ref={historyTrigger} aria-label="Chat history" onClick={() => setShowThreadList(true)} disabled={streaming}><History size={16} /></Button>
+        <Button variant="ghost" size="icon" aria-label="New chat" onClick={newChat} disabled={streaming || threadBusy || historyLoading}><Plus size={16} /></Button>
+        <ChatPreferences disabled={streaming}>
+          <div className="space-y-2"><p className="text-sm font-medium">Model</p><ModelPicker provider={provider} model={model} models={availableModels} disabled={streaming || agent === "hermes"} title={agent === "hermes" ? "Hermes manages its own provider" : "Choose an AI model"} onChange={(p, m) => { setProvider(p); setModel(m); }} /></div>
+          <label className="block space-y-2 text-sm font-medium"><span>Agent</span><select aria-label="Agent" className="input w-full font-normal" value={agent} onChange={e => setAgent(e.target.value)} disabled={streaming || classifying}>{agents.filter(a => a.id !== "hermes" || hermesEnabled).map(a => <option key={a.id} value={a.id}>{a.label}{a.id === STEP_AGENT_MAP[activeStep] ? " (recommended)" : ""}</option>)}</select></label>
+          {classifying && <p role="status" className="text-xs text-muted">Choosing a specialist…</p>}
+        </ChatPreferences>
+        <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" ref={actionsTrigger} aria-label="Conversation actions" disabled={streaming}><MoreHorizontal size={17}/></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => setShowSearch(true)}><Search size={15}/>Search projects</DropdownMenuItem><DropdownMenuSeparator/><DropdownMenuItem disabled={threadBusy || historyLoading || !activeThreadId || !messages.length} onSelect={clearChat} className="text-red-700"><Trash2 size={15}/>Clear conversation</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
       </div>
-      {showThreadList && threads.length > 0 && (
-        <div className="shrink-0 border-b border-line bg-stonepanel/30 p-2 space-y-0.5">
-          <div className="flex items-center justify-between mb-1">
-            <span className="text-xs font-medium text-muted uppercase tracking-wider">Chat history</span>
-            <button aria-label="Close chat history" className="min-h-11 min-w-11 text-muted hover:text-ink" onClick={() => setShowThreadList(false)}><X className="h-3 w-3" /></button>
-          </div>
+      {showThreadList && (
+        <Dialog open={showThreadList} onOpenChange={setShowThreadList}><DialogContent onCloseAutoFocus={event => { event.preventDefault(); historyTrigger.current?.focus(); }} className="max-h-[80dvh] overflow-y-auto"><DialogHeader><DialogTitle>Chat history</DialogTitle><DialogDescription>Open a conversation for this workflow step.</DialogDescription></DialogHeader><div className="space-y-1">
+          <Button variant="outline" className="mb-3" onClick={newChat} disabled={threadBusy || streaming || historyLoading}><Plus size={15}/>New chat</Button>
+          {!threads.length && <p className="py-4 text-sm text-muted">No conversations yet. Start a new chat for this step.</p>}
           {threads.map(t => (
             <div
               key={t.id}
@@ -931,42 +913,20 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               </button>
               <button
                 className={`shrink-0 rounded p-0.5 hover:bg-white/20 ${activeThreadId === t.id ? "text-paper/60" : "text-muted hover:text-red-600"}`}
-                onClick={(e) => { e.stopPropagation(); deleteThread(t.id); }}
+                onClick={(e) => { e.stopPropagation(); setShowThreadList(false); deleteThread(t.id); }}
                 title="Delete this chat" aria-label={`Delete ${t.title || `Chat ${t.id}`}`} disabled={streaming || threadBusy}
               >
                 <Trash2 className="h-3 w-3" />
               </button>
             </div>
           ))}
-        </div>
+        </div></DialogContent></Dialog>
       )}
-      {confirmAction && (
-        <div className="shrink-0 border-b border-red-200 bg-red-50/60 p-2.5">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-red-700">
-              {confirmAction.type === "delete"
-                ? "Delete this chat and all its messages? This cannot be undone."
-                : "Clear all messages in this chat? This cannot be undone."}
-            </span>
-            <button
-              className="ml-auto rounded-full bg-red-600 px-2.5 py-1 text-xs text-white hover:bg-red-700 transition"
-              onClick={executeConfirm}
-            >
-              {confirmAction.type === "delete" ? "Delete" : "Clear"}
-            </button>
-            <button
-              className="rounded-full border border-line px-2.5 py-1 text-xs text-muted hover:text-ink"
-              onClick={() => setConfirmAction(null)}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
+      <Dialog open={!!confirmAction} onOpenChange={open => { if (!open) setConfirmAction(null); }}><DialogContent onCloseAutoFocus={event => { event.preventDefault(); actionsTrigger.current?.focus(); }}><DialogHeader><DialogTitle>{confirmAction?.type === "delete" ? "Delete conversation?" : "Clear conversation?"}</DialogTitle><DialogDescription>The messages will be permanently removed. Saved outputs are kept.</DialogDescription></DialogHeader><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setConfirmAction(null)}>Cancel</Button><Button variant="destructive" onClick={executeConfirm}>{confirmAction?.type === "delete" ? "Delete" : "Clear"}</Button></div></DialogContent></Dialog>
       {showSearch && (
-        <div className="shrink-0 border-b border-line bg-stonepanel/30 p-2.5">
+        <Dialog open={showSearch} onOpenChange={setShowSearch}><DialogContent onCloseAutoFocus={event => { event.preventDefault(); actionsTrigger.current?.focus(); }} className="max-h-[85dvh] overflow-y-auto"><DialogHeader><DialogTitle>Search projects</DialogTitle><DialogDescription>Find strategy and references across your accessible projects.</DialogDescription></DialogHeader><div>
           <div className="flex gap-2">
-            <input className="input flex-1 text-xs" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") runSearch(); }} placeholder="Search across all projects..." />
+            <input className="input flex-1 text-xs" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} onKeyDown={e => { if (e.key === "Enter") runSearch(); }} aria-label="Search project content" placeholder="Search all projects…" />
             <button className="studio-button text-xs px-2.5 py-1" onClick={runSearch} disabled={searching || !searchQuery.trim()}>{searching ? "..." : "Search"}</button>
           </div>
           {searchResults.length > 0 && (
@@ -984,24 +944,28 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               ))}
             </div>
           )}
-          {searchResults.length === 0 && searchQuery && !searching && (
+          {searchResults.length === 0 && hasSearched && !searching && !searchError && (
             <p className="mt-2 text-xs text-muted">No results found. Try different keywords.</p>
           )}
-        </div>
+          {searchError && <p role="alert" className="mt-3 text-sm text-red-700">{searchError}</p>}
+        </div></DialogContent></Dialog>
       )}
       <AIConnectionNotice state={connection.state} onRetry={connection.retry} />
+      <Conversation className="min-h-0" initial={false} resize="instant" contextRef={conversationRef} aria-label="Strategy conversation" aria-live="off">
+      {({ scrollRef, contentRef }) => <>
       <div
-        ref={node => { dropZoneRef.current = node; scrollBox.current = node; }}
+        ref={node => { dropZoneRef.current = node; scrollBox.current = node; scrollRef(node); }}
         onScroll={() => { const box = scrollBox.current; if (box) shouldScroll.current = box.scrollHeight - box.scrollTop - box.clientHeight < 100; }}
         style={{ overflowAnchor: "none" }}
-        className="workspace-scroll relative min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6"
+        className="workspace-scroll relative h-full min-h-0 overflow-y-auto"
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onPaste={handlePaste}
       >
+        <div ref={contentRef} className="chat-reading space-y-7">
         <DropZoneOverlay visible={dragOver} />
-        <UploadPreview uploads={uploads} onRemove={removeUpload} disabled={streaming} />
+
         {historyLoading && <p role="status" className="text-sm text-muted">Loading conversation…</p>}
         {historyError && <div role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">{historyError}<button className="ml-3 underline" onClick={() => setHistoryRevision(value => value+1)}>Retry history</button></div>}
         {earlierError && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">{earlierError}</p>}
@@ -1016,58 +980,21 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
             </button>
           </div>
         )}
-        {messages.length === 0 && guidance && (
-          <div className="studio-card border-line p-3">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-accent"></span>
-              <div className="text-sm font-medium">{guidance.label || activeStep.replace(/_/g, " ")}</div>
-              {guidance.context && (
-                <div className="ml-auto flex items-center gap-2 text-xs text-muted">
-                  {!guidance.context.has_brief && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-700">No brief</span>}
-                  {guidance.context.outputs_for_step > 0 && <span>{guidance.context.outputs_for_step} outputs</span>}
-                  {guidance.context.chats_for_step > 0 && <span>{guidance.context.chats_for_step} chats</span>}
-                </div>
-              )}
-            </div>
-            {guidance.tips && guidance.tips.length > 0 && (
-              <ul className="mt-2 space-y-0.5 text-xs text-muted">
-                {guidance.tips.map((tip, i) => <li key={i}>{tip}</li>)}
-              </ul>
-            )}
-            {guidance.suggestions && guidance.suggestions.length > 0 ? (
-              <div className="mt-2 space-y-1.5">
-                <p className="text-xs text-muted">Start with a prompt:</p>
-                {guidance.suggestions.map((s, i) => (
-                  <button
-                    key={i}
-                    className={`block w-full rounded-lg border px-2.5 py-1.5 text-left text-xs transition hover:bg-white hover:text-accent ${i === 0 ? "border-accent/30 bg-white text-ink" : "border-transparent bg-white/60 text-ink/80"}`}
-                    onClick={() => applySuggestion(s)}
-                    disabled={streaming}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            ) : guidance.suggestion ? (
-              <>
-                <p className="mt-1 text-xs text-muted">{guidance.suggestion}</p>
-                <button className="mt-1.5 text-xs text-accent hover:underline" onClick={() => applySuggestion(guidance.suggestion)} disabled={streaming}>
-                  Use suggestion →
-                </button>
-              </>
-            ) : null}
-            {guidance.context?.next_step && (
-              <div className="mt-2 border-t border-line pt-2 text-xs text-muted">
-                Next up: <span className="text-accent">{guidance.context.next_step.label}</span>
-              </div>
-            )}
-          </div>
+        {messages.length === 0 && guidance && !historyLoading && !historyError && (
+          <ConversationEmptyState className="chat-empty h-auto min-h-64 items-start justify-start gap-2 p-0 py-8 text-left sm:py-12">
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-stonepanel text-accent"><Sparkles size={20} aria-hidden="true" /></div>
+            <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{guidance.label || stepLabel}</h2>
+            <p className="max-w-md text-sm leading-6 text-muted">Work through this step, explore a direction, or draft the deliverable.</p>
+            <div className="mt-4 flex w-full max-w-xl flex-col gap-2">{(guidance.suggestions?.length ? guidance.suggestions.slice(0, 2) : [guidance.suggestion]).filter(Boolean).map((suggestion, i) => <Suggestion key={i} suggestion={suggestion} onClick={applySuggestion} disabled={streaming} className="h-auto min-h-11 justify-start whitespace-normal rounded-lg px-4 py-3 text-left font-normal" />)}</div>
+            {((guidance.tips?.length || 0) > 0 || (guidance.suggestions?.length || 0) > 2) && <details className="mt-4 w-full max-w-xl text-sm text-muted"><summary className="min-h-10 cursor-pointer py-2">Step guidance</summary><ul className="list-disc space-y-2 pl-5 leading-6">{guidance.tips?.map((tip, i) => <li key={i}>{tip}</li>)}</ul>{guidance.suggestions?.slice(2).map((suggestion, i) => <Suggestion key={i} suggestion={suggestion} onClick={applySuggestion} className="mt-2 h-auto whitespace-normal rounded-md text-left" />)}</details>}
+          </ConversationEmptyState>
         )}
         {messages.map((m, idx) => (
-          <div key={idx} className={`rounded-lg p-4 ${m.role === "user" ? "bg-stonepanel text-ink" : "bg-white"}`}>
-            <div className="flex items-center gap-2 text-xs uppercase tracking-wider opacity-50">
+          <AIMessage key={idx} from={m.role === "user" ? "user" : "assistant"} className="chat-message max-w-full">
+            <MessageContent className="w-full overflow-visible">
+            <div className="flex items-center gap-2 text-xs font-medium text-muted">
               {m.role === "user" ? "You" : m.preview ? "Preview response" : (m.metadata?.agent?.replace(/_/g, " ") || "Assistant")}
-              {m.streaming && <span className="inline-flex items-center gap-1"><span className="h-1 w-1 animate-pulse rounded-full bg-emerald-500"></span></span>}
+              {m.streaming && <span className="inline-flex items-center gap-1"><span className="h-1 w-1 animate-pulse rounded-full bg-accent"></span></span>}
             </div>
             {m.role === "assistant" && m.streaming && !m.content && !m.metadata?.regenerating && (
               <p role="status" className="mt-3 animate-pulse text-sm text-muted">
@@ -1078,14 +1005,17 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               <p role="status" className="mt-2 animate-pulse text-xs text-muted">{m.metadata.status}</p>
             )}
             {m.role === "assistant"
-              ? <MarkdownText content={m.content} className="mt-3 text-sm" />
-              : <pre className="mt-1 whitespace-pre-wrap font-sans text-sm leading-6">{m.content}</pre>
+              ? <MessageResponse className="chat-response mt-2" isAnimating={!!m.streaming} controls={false}>{m.content}</MessageResponse>
+              : <pre className="mt-2 whitespace-pre-wrap font-sans text-sm leading-6">{m.content}</pre>
             }
+            {m.role === "assistant" && m.streaming && m.content.trim() && (
+              <span aria-hidden="true" className="mt-1 block h-3.5 w-[3px] animate-pulse rounded-full bg-accent/70" />
+            )}
             {m.role === "assistant" && m.metadata?.tool_calls && m.metadata.tool_calls.length > 0 && (
-              <div className="mt-1.5 space-y-1">
+              <details className="mt-2 text-xs text-muted"><summary className="min-h-10 cursor-pointer py-2">Tools ({m.metadata.tool_calls.length})</summary><div className="space-y-1">
                 {m.metadata.tool_calls.map((tc, i) => (
                   <div key={i} className="flex items-center gap-1.5 rounded bg-stonepanel/60 px-2 py-1 text-xs text-muted">
-                    <span className={`h-1.5 w-1.5 rounded-full ${tc.status === "running" ? "animate-pulse bg-amber-500" : "bg-emerald-500"}`} />
+                    <span className={`h-1.5 w-1.5 rounded-full ${tc.status === "running" ? "animate-pulse bg-amber-500" : "bg-accent"}`} />
                     <span className="font-medium">{tc.tool.replace(/_/g, " ")}</span>
                     {tc.args && Object.keys(tc.args).length > 0 && (
                       <span className="opacity-60">({Object.entries(tc.args).map(([k, v]) => `${k}: ${String(v).slice(0, 40)}`).join(", ")})</span>
@@ -1095,7 +1025,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                     )}
                   </div>
                 ))}
-              </div>
+              </div></details>
             )}
             {m.role === "assistant" && m.metadata?.regenerating && (
               <p className="mt-1.5 text-xs text-amber-700">{m.streaming ? "Self-critique found weak spots. Writing an improved version…" : "Improved after self-critique."}</p>
@@ -1125,7 +1055,7 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                   <div className="flex flex-wrap items-center gap-1">
                     {m.metadata.regenerating && <span className="mr-1 text-xs text-muted">First-draft scores:</span>}
                     {Object.entries(m.metadata.critique.scores).map(([key, val]) => (
-                      <span key={key} className={`rounded-full px-1.5 py-0.5 text-xs uppercase tracking-wider ${String(val).toLowerCase() === "strong" ? "bg-emerald-100 text-emerald-700" : String(val).toLowerCase() === "medium" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{key.replace(/_/g, " ")}: {val}</span>
+                      <span key={key} className={`rounded-full px-1.5 py-0.5 text-xs uppercase tracking-wider ${String(val).toLowerCase() === "strong" ? "bg-accent/10 text-accent" : String(val).toLowerCase() === "medium" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700"}`}>{key.replace(/_/g, " ")}: {val}</span>
                     ))}
                   </div>
                 )}
@@ -1135,7 +1065,8 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
               </div>
             )}
             {m.role === "assistant" && !m.streaming && m.content && (
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <MessageActions className="mt-3 flex-wrap gap-2">
+                <MessageAction label="Copy response" tooltip="Copy response" onClick={async () => { try { await navigator.clipboard.writeText(m.content); setCopyNotice("Response copied."); } catch { setCopyNotice("Could not copy. Select the response text to copy it."); } }}><Copy size={15}/></MessageAction>
                 <button className="flex min-h-8 items-center gap-1 text-xs text-accent hover:underline" onClick={() => void saveMessage(m.content, idx)} disabled={savingIdx !== null || streaming}>
                   <Save className="h-3 w-3" aria-hidden="true" />
                   {savingIdx === idx ? "Saving…" : savedIdx === idx ? "Saved to outputs" : "Save as output"}
@@ -1143,15 +1074,14 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
                 {idx === messages.length - 1 && !streaming && !m.preview && (
                   <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Follow-up actions">
                     {followUps.map(f => (
-                      <button key={f.label} className="min-h-8 rounded-full border border-line px-2.5 py-0.5 text-xs text-muted transition hover:border-ink/30 hover:text-ink" onClick={() => void send(f.prompt)} disabled={loadingMore || threadBusy || historyLoading || processingUpload}>
-                        {f.label}
-                      </button>
+                      <Suggestion key={f.label} suggestion={f.prompt} onClick={() => void send(f.prompt)} disabled={loadingMore || threadBusy || historyLoading || processingUpload} className="min-h-9 rounded-md px-3 text-xs font-normal">{f.label}</Suggestion>
                     ))}
                   </div>
                 )}
-              </div>
+              </MessageActions>
             )}
-          </div>
+            </MessageContent>
+          </AIMessage>
         ))}
         {error && (
           <div role="alert" className="rounded-lg bg-red-50 p-2.5 text-xs text-red-700">
@@ -1177,33 +1107,24 @@ export function ChatPanel({ projectId, activeStep, onSaveOutput }: { projectId: 
           </div>
         )}
         <div ref={messagesEndRef} />
+        </div>
       </div>
-      <div className="shrink-0 border-t border-line bg-white px-3 pb-3 pt-2 sm:p-4">
-        <div className="mb-1.5 flex flex-wrap items-center gap-2 sm:mb-2">
-          <input ref={fileInputRef} type="file" accept=".pdf,image/png,image/jpeg,image/webp,image/gif,text/plain" onChange={handleFileUpload} className="hidden" />
-          <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleImageUpload} className="hidden" />
-          <button className="flex items-center gap-1 text-xs text-muted hover:text-ink px-2.5 py-1" onClick={() => fileInputRef.current?.click()} disabled={streaming || processingUpload}>
-            <Paperclip className="h-3.5 w-3.5" /> Attach
-          </button>
-          <button className="flex items-center gap-1 text-xs text-muted hover:text-ink px-2.5 py-1" onClick={() => imageInputRef.current?.click()} disabled={streaming || processingUpload}>
-            <ImageIcon className="h-3.5 w-3.5" /> Image
-          </button>
-          {processingUpload && (
-            <span className="text-xs text-muted animate-pulse">Processing upload...</span>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <textarea ref={textareaRef} className="input min-h-[48px] max-h-[140px] resize-none py-2.5 text-sm sm:min-h-[64px] sm:py-3" aria-label="Chat message" value={message} onChange={e => { setMessage(e.target.value); autoResize(); }} disabled={streaming} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} onPaste={handlePaste} placeholder={uploads.length > 0 ? "Describe what you want AI to analyze (or just press Send)…" : `Ask about ${stepLabel}, or ask for the full deliverable…`} />
-          {streaming ? (
-            <button className="studio-button self-end bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs flex items-center gap-1" onClick={cancelStream}>
-              <Square className="h-3 w-3" /> Stop
-            </button>
-          ) : (
-            <button className="studio-button self-end px-3 py-1.5 text-xs flex items-center gap-1" onClick={() => send()} disabled={loadingMore || threadBusy || historyLoading || !!historyError || processingUpload || (!message.trim() && uploads.length === 0)}>
-              <Send className="h-3 w-3" /> Send
-            </button>
-          )}
-        </div>
+      <ConversationScrollButton aria-label="Jump to latest" title="Jump to latest" className="h-10 w-10 bg-white shadow-sm" />
+      </>}
+      </Conversation>
+      <div className="chat-composer-area">
+        <input ref={fileInputRef} type="file" accept=".pdf,image/png,image/jpeg,image/webp,image/gif,text/plain" onChange={handleFileUpload} className="hidden" />
+        <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleImageUpload} className="hidden" />
+        <PromptInput onSubmit={() => { if (!streaming) void send(); }} onDrop={handleDrop} onDragOver={handleDragOver}>
+          <UploadPreview uploads={uploads} onRemove={removeUpload} disabled={streaming} />
+          <PromptInputTextarea ref={textareaRef} aria-label="Chat message" value={message} onChange={e => { setMessage(e.target.value); autoResize(); }} disabled={streaming} placeholder={uploads.length ? "What should I look for in these files?" : `Write about ${stepLabel.toLowerCase()}…`} onPaste={handlePaste} />
+          <PromptInputFooter><PromptInputTools>
+            <PromptInputButton aria-label="Attach a file" onClick={() => fileInputRef.current?.click()} disabled={streaming || processingUpload}><Paperclip size={15}/>Attach</PromptInputButton>
+            <PromptInputButton aria-label="Attach an image" onClick={() => imageInputRef.current?.click()} disabled={streaming || processingUpload}><ImageIcon size={15}/><span className="hidden sm:inline">Image</span></PromptInputButton>
+            {processingUpload && <span role="status" className="text-xs text-muted">Processing…</span>}
+          </PromptInputTools><PromptInputSubmit streaming={streaming} onStop={cancelStream} disabled={loadingMore || threadBusy || historyLoading || !!historyError || processingUpload || (!message.trim() && uploads.length === 0)}/></PromptInputFooter>
+        </PromptInput>
+        {copyNotice && <p role="status" className="mt-2 text-center text-xs text-muted">{copyNotice}</p>}
       </div>
     </section>
   );

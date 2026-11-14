@@ -138,7 +138,7 @@ test('guided presentation handles delayed slides and keyboard navigation after l
   await page.route('**/api/client/review-token/presentation',async route=>{await gate;await route.fallback();});
   await page.goto('/client/review-token/presentation');
   await expect(page.getByRole('status')).toContainText('Preparing the presentation');
-  await expect(page.getByText('Your presentation is taking shape.')).toBeHidden();release();
+  await expect(page.getByText('Nothing to present yet.')).toBeHidden();release();
   await expect(page.getByRole('heading',{name:'Neighbourhood, considered',exact:true})).toBeVisible();
   await page.locator('body').click({position:{x:5,y:5}});await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('heading',{name:'Everyday discoveries',exact:true})).toBeVisible();
@@ -235,7 +235,7 @@ test('studio can create review links, recover from failures, and confirm revocat
 
 test('the entry page gives clear paths into the studio at mobile width',async ({page})=>{
   await page.setViewportSize({width:375,height:812});await page.goto('/');
-  await expect(page.getByRole('heading',{level:1})).toContainText('Make the thinking');
+  await expect(page.getByRole('heading',{level:1})).toContainText('Run brand strategy');
   await expect(page.getByRole('link',{name:'Create studio account'})).toHaveAttribute('href','/register');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:'.playwright-mcp/studio-entry-mobile.png',fullPage:true});

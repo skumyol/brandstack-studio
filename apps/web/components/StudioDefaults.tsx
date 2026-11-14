@@ -10,9 +10,9 @@ import { Pencil, Plus, Trash2, X } from "lucide-react";
 const FONT_OPTIONS = ["Georgia", "Times New Roman", "Arial", "Helvetica"];
 const GRID_OPTIONS = ["12-column", "8-column", "6-column"];
 const TYPE_OPTIONS = [
-  { value: "hotel", label: "Hotel Branding" },
-  { value: "retail", label: "Retail Branding" },
-  { value: "place", label: "Place Branding" },
+  { value: "hotel", label: "Hotel branding" },
+  { value: "retail", label: "Retail branding" },
+  { value: "place", label: "Place branding" },
 ];
 const emptyStyle: StyleProfilePayload = { name: "", font: "Georgia", accent: "#1a1a1a", grid: "12-column", margin: 48 };
 const emptyTemplate = { name: "", project_type: "hotel", workflow_steps: "", brief_template: "" };
@@ -80,7 +80,7 @@ export function StudioDefaults({ orgId, orgName, canManage }: { orgId: number; o
       setStyleNotice(editingStyle ? "Style profile updated." : "Style profile created.");
       setShowStyleForm(false); setEditingStyle(null); setStyleDraft({ ...emptyStyle });
     } catch (err) {
-      setStyleError(err instanceof Error ? err.message : "Could not save the style profile. Please try again.");
+      setStyleError(err instanceof Error ? err.message : "Could not save the style profile. Try again.");
     } finally {
       stylePending.current = false; setStyleBusy("");
     }
@@ -96,7 +96,7 @@ export function StudioDefaults({ orgId, orgName, canManage }: { orgId: number; o
       setStyles(previous => previous.filter(s => s.id !== id));
       setStyleNotice("Style profile deleted.");
     } catch (err) {
-      setStyleError(err instanceof Error ? err.message : "Could not delete the style profile. Please try again.");
+      setStyleError(err instanceof Error ? err.message : "Could not delete the style profile. Try again.");
     } finally {
       stylePending.current = false; setStyleBusy(""); setConfirmStyleDelete(null);
     }
@@ -130,7 +130,7 @@ export function StudioDefaults({ orgId, orgName, canManage }: { orgId: number; o
       setTemplateNotice("Template created. You can pick it when starting a new project.");
       setShowTemplateForm(false); setTemplateDraft({ ...emptyTemplate });
     } catch (err) {
-      setTemplateError(err instanceof Error ? err.message : "Could not save the template. Please try again.");
+      setTemplateError(err instanceof Error ? err.message : "Could not save the template. Try again.");
     } finally {
       templatePending.current = false; setTemplateBusy("");
     }
@@ -146,7 +146,7 @@ export function StudioDefaults({ orgId, orgName, canManage }: { orgId: number; o
       setTemplates(previous => previous.filter(t => t.id !== id));
       setTemplateNotice("Template deleted.");
     } catch (err) {
-      setTemplateError(err instanceof Error ? err.message : "Could not delete the template. Please try again.");
+      setTemplateError(err instanceof Error ? err.message : "Could not delete the template. Try again.");
     } finally {
       templatePending.current = false; setTemplateBusy(""); setConfirmTemplateDelete(null);
     }
@@ -218,7 +218,7 @@ export function StudioDefaults({ orgId, orgName, canManage }: { orgId: number; o
               </article>
             ))}
             <p className="label mt-3">{orgName}</p>
-            {templates.length === 0 && !showTemplateForm && <p className="text-sm text-muted">No studio templates yet. Create one to give new projects a running start.</p>}
+            {templates.length === 0 && !showTemplateForm && <p className="text-sm text-muted">No studio templates yet. A template sets the workflow steps and brief defaults for new projects.</p>}
             {templates.map(t => (
               <article key={t.id} aria-label={t.name} className="flex items-center justify-between gap-3 rounded-lg border border-line p-3">
                 <div className="min-w-0"><div className="break-words text-sm font-medium">{t.name}</div><div className="text-xs capitalize text-muted">{t.project_type} · {stepCount(t)} steps</div></div>

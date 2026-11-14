@@ -57,7 +57,7 @@ export function SourceMaterials({projectId,onOutputSaved}:{projectId:number;onOu
   async function remove(id:number){
     if(pendingRef.current)return;pendingRef.current=true;setPending(`delete:${id}`);setError('');
     try{await deleteSourceMaterial(id);setMaterials(previous=>previous.filter(item=>item.id!==id));setDeleteId(null);setNotice('Source removed from this project.');}
-    catch(err){setError(err instanceof Error?err.message:'Could not remove the source. Please try again.');}
+    catch(err){setError(err instanceof Error?err.message:'Could not remove the source. Try again.');}
     finally{pendingRef.current=false;setPending('');}
   }
   const images=materials.filter(item=>item.file_path&&(item.source_type==='image'||(item.mime_type||'').startsWith('image/')));

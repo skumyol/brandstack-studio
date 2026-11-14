@@ -83,7 +83,7 @@ export function AISettings() {
       setShowForm(false); setDraft({ name: "", key: "intake", content: "" });
       setNotice(`Saved as the active v${saved.version} prompt for ${keyLabel(saved.key)}.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not save the prompt override. Please try again.");
+      setFormError(err instanceof Error ? err.message : "Could not save the prompt override. Try again.");
     } finally {
       pending.current = false; setBusy("");
     }
@@ -98,7 +98,7 @@ export function AISettings() {
       setTemplates(previous => previous.map(row => row.key === saved.key ? { ...row, is_active: row.id === saved.id ? saved.is_active : false } : row));
       setNotice(saved.is_active ? `v${saved.version} is now the active prompt for ${keyLabel(saved.key)}.` : `v${saved.version} deactivated.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not update the prompt override. Please try again.");
+      setFormError(err instanceof Error ? err.message : "Could not update the prompt override. Try again.");
     } finally {
       pending.current = false; setBusy("");
     }
@@ -114,7 +114,7 @@ export function AISettings() {
       setTemplates(previous => previous.filter(row => row.id !== t.id));
       setNotice("Prompt override deleted.");
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Could not delete the prompt override. Please try again.");
+      setFormError(err instanceof Error ? err.message : "Could not delete the prompt override. Try again.");
     } finally {
       pending.current = false; setBusy(""); setConfirmDelete(null);
     }
@@ -131,12 +131,12 @@ export function AISettings() {
     <>
       <section aria-labelledby="prompt-overrides-title" className="studio-card mt-10 p-6 sm:p-8">
         <h2 id="prompt-overrides-title" className="text-xl font-medium">Prompt overrides</h2>
-        <p className="mt-2 text-sm text-muted">Your own versions of the step prompts. The active version shapes how the AI responds at that step.</p>
+        <p className="mt-2 text-sm text-muted">Your own versions of the step prompts. The AI follows the active version at that step.</p>
         {templatesLoading && <p role="status" className="mt-3 text-sm text-muted">Loading prompt overrides…</p>}
         {templatesError && <p role="alert" className="mt-3 text-sm text-red-700">{templatesError} <button className="underline" onClick={() => setTemplatesAttempt(value => value + 1)}>Retry loading prompt overrides</button></p>}
         {!templatesLoading && !templatesError && (
           <div className="mt-4 space-y-2">
-            {templates.length === 0 && !showForm && <p className="text-sm text-muted">No overrides yet. Studio prompts run as designed until you add one.</p>}
+            {templates.length === 0 && !showForm && <p className="text-sm text-muted">No overrides yet. Each step uses the built-in prompt until you add one.</p>}
             {groupByKey(templates).map(([key, rows]) => {
               const active = rows.find(r => r.is_active);
               const expanded = expandedKeys.has(key);

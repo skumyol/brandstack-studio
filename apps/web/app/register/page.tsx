@@ -31,7 +31,7 @@ export default function RegisterPage() {
       if (mounted.current) router.replace("/projects");
     } catch (err) {
       if (!mounted.current) return;
-      setError(err instanceof TypeError ? "Could not connect. Check your connection and try again." : err instanceof Error ? err.message : "Please try again.");
+      setError(err instanceof TypeError ? "Could not connect. Check your connection and try again." : err instanceof Error ? err.message : "Try again.");
       pendingRef.current = false;
       setSubmitting(false);
     }
@@ -41,7 +41,7 @@ export default function RegisterPage() {
       <form onSubmit={submit} className="w-full" aria-busy={submitting}>
         <Link href="/" className="label mb-4 block">BrandStack Studio</Link>
         <h1 className="display-title mb-3 mt-10 text-5xl">Create account</h1>
-        <p className="mb-8 text-sm leading-6 text-muted">Give your next brand a considered start.</p>
+        <p className="mb-8 text-sm leading-6 text-muted">Create an account to start your first project.</p>
         <fieldset disabled={submitting} className="space-y-4">
           <div><label htmlFor="auth-name" className="label">Name</label><input id="auth-name" name="name" autoComplete="name" className="input mt-2" value={name} onChange={e => setName(e.target.value)} /></div>
           <div><label htmlFor="auth-email" className="label">Email</label><input id="auth-email" name="email" type="email" required autoComplete="username" className="input mt-2" value={email} onChange={e => setEmail(e.target.value)} /></div>

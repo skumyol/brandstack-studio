@@ -18,8 +18,8 @@ export function useAIConnection() {
 
 export function AIConnectionNotice({state,onRetry}:{state:'loading'|'configured'|'preview'|'error';onRetry:()=>void}) {
   if(state==='configured')return null;
-  return <div className="shrink-0 border-b border-line bg-paper px-4 py-3 text-xs leading-5 text-muted" aria-label="AI connection">
-    {state==='loading'?'Checking your AI connection…':state==='preview'?<><span className="font-medium text-ink">Preview mode.</span> Auto uses sample responses until you connect an AI provider. </>:<>Could not check your AI connection. <button className="min-h-9 underline" onClick={onRetry}>Retry connection check</button> </>}
-    {state!=='loading'&&<a className="inline-flex min-h-9 items-center gap-1 font-medium text-accent underline underline-offset-2" href="/settings#provider-keys-title" target="_blank" rel="noopener noreferrer">Connect a provider<ExternalLink size={12} aria-hidden="true"/><span className="sr-only"> (opens in a new tab)</span></a>}
+  return <div className="shrink-0 border-b border-line bg-paper px-4 py-1.5 text-xs leading-5 text-muted" aria-label="AI connection">
+    {state==='loading'?'Checking your AI connection…':state==='preview'?<><span className="font-medium text-ink">Preview mode.</span> Using sample responses. </>:<>Could not check your AI connection. <button className="min-h-9 underline" onClick={onRetry}>Retry connection check</button> </>}
+    {state!=='loading'&&<a className="inline-flex min-h-8 items-center gap-1 font-medium text-accent underline underline-offset-2" href="/settings#provider-keys-title" target="_blank" rel="noopener noreferrer">Connect a provider<ExternalLink size={12} aria-hidden="true"/><span className="sr-only"> (opens in a new tab)</span></a>}
   </div>;
 }

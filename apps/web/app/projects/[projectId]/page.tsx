@@ -3,7 +3,10 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
 import { api, ApiError, OutputDocument, Project, WorkflowStep } from "@/lib/api";
-import { ArrowLeft, MonitorPlay } from "lucide-react";
+import { PanelLeft, Square } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ClientSharing } from "@/components/workspace/ClientSharing";
 import { TopNav } from "@/components/TopNav";
 import { WorkflowSidebar } from "@/components/workspace/WorkflowSidebar";
@@ -34,7 +37,13 @@ export default function ProjectWorkspace() {
   const [outputs, setOutputs] = useState<OutputDocument[]>([]);
   const [tab, setTab] = useState<Tab>("brainstorm");
   const [visitedTabs, setVisitedTabs] = useState<Tab[]>(["brainstorm"]);
-  const [mobilePanel, setMobilePanel] = useState<"workflow" | "workspace" | "outputs">("workspace");
+  const [view, setView] = useState("workspace");
+  const workflowTrigger = useRef<HTMLButtonElement>(null);
+  const [workflowOpen, setWorkflowOpen] = useState(false);
+  const [activity, setActivity] = useState({chat:false,brainstorm:false});
+  const stopActions = useRef<Record<Tab, () => void>>({chat:()=>{},brainstorm:()=>{}});
+  const onChatActivity = useCallback((active: boolean, stop: () => void) => { stopActions.current.chat=stop; setActivity(previous => previous.chat===active ? previous : {...previous,chat:active}); }, []);
+  const onBrainstormActivity = useCallback((active: boolean, stop: () => void) => { stopActions.current.brainstorm=stop; setActivity(previous => previous.brainstorm===active ? previous : {...previous,brainstorm:active}); }, []);
   const [completing, setCompleting] = useState(false);
   const load = useCallback(async (preferredStep?: string) => {
     const request = ++loadRequest.current;
@@ -61,7 +70,7 @@ export default function ProjectWorkspace() {
       });
     } catch (err) {
       if (request !== loadRequest.current || currentProject.current !== projectId) return;
-      setLoadError(err instanceof Error ? err.message : "Could not load the project. Please try again.");
+      setLoadError(err instanceof Error ? err.message : "Could not load the project. Try again.");
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
     } finally {
       if (request === loadRequest.current) setLoading(false);
@@ -125,63 +134,39 @@ export default function ProjectWorkspace() {
 
   if (project.can_edit === false) return <ReadOnlyWorkspace key={project.id} project={project} outputs={outputs} steps={steps} onRefresh={load} error={loadError} />;
 
-  const tabs: { key: Tab; label: string; accent: string }[] = [
-    { key: "brainstorm", label: "Brainstorm", accent: "bg-amber-600" },
-    { key: "chat", label: "Chat", accent: "bg-blue-600" },
-  ];
-
   const currentStep = steps.find(s => s.step_key === activeStep);
   const showStepReview = currentStep && (currentStep.status === "completed" || currentStep.status === "skipped");
+  const sidebar = (mobile = false) => <WorkflowSidebar steps={steps} activeStep={activeStep} setActiveStep={step => { setActiveStep(step); setView("workspace"); }} onOpenWorkspace={mobile ? () => { setWorkflowOpen(false); setView("workspace"); } : undefined} busy={completing} onStatusChange={updateStepStatus} projectId={projectId} onStepsChanged={() => load()} />;
 
   return (
     <main className="workspace flex flex-col overflow-hidden">
-      <TopNav />
+      <TopNav projectName={project.name} projectId={projectId}><ClientSharing projectId={projectId}/><DeckPreview projectId={projectId} compact/></TopNav>
       {(loadError || actionError) && <div role="alert" className="shrink-0 bg-red-50 px-4 py-2 text-sm text-red-700">{loadError || actionError}{loadError && <button className="ml-3 underline" disabled={loading} onClick={() => void load()}>Retry</button>}</div>}
-      <div className="shrink-0 border-b border-line bg-white px-5 py-4 sm:px-8"><div className="flex flex-wrap items-center justify-between gap-4"><div className="flex min-w-0 items-center gap-4"><Link href="/projects" aria-label="Back to projects" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-line text-muted hover:bg-paper"><ArrowLeft size={18} /></Link><div className="min-w-0"><div className="label mb-1">{project.project_type} branding <span className="mx-1">/</span> {project.stage}</div><h1 className="truncate text-xl font-medium sm:text-2xl">{project.name}</h1></div></div><div className="flex flex-wrap justify-end gap-2"><Link aria-label="Present live" className="studio-button-secondary px-3" href={`/projects/${projectId}/present`}><MonitorPlay size={16} aria-hidden="true"/><span className="hidden sm:inline">Present live</span></Link><ClientSharing projectId={projectId} /><DeckPreview projectId={projectId} /></div></div></div>
-      <div className="flex shrink-0 border-b border-line bg-white p-2 xl:hidden" aria-label="Workspace panels">
-        {(["workflow", "workspace", "outputs"] as const).map(panel => <button key={panel} aria-pressed={mobilePanel === panel} className={`flex-1 min-h-11 rounded-md px-2 py-1.5 text-sm font-medium capitalize ${mobilePanel === panel ? "bg-ink text-paper" : "text-muted"}`} onClick={() => setMobilePanel(panel)}>{panel}</button>)}
+      <Tabs value={view} onValueChange={setView} className="min-h-0 flex-1 gap-0">
+      <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-white px-3 sm:px-5">
+        <Button ref={workflowTrigger} variant="ghost" className="min-h-11 px-2 lg:hidden" onClick={() => setWorkflowOpen(true)} aria-label="Workflow"><PanelLeft size={16}/><span className="hidden min-[440px]:inline">Workflow</span></Button>
+        <TabsList variant="line" aria-label="Project views" className="h-12 gap-1"><TabsTrigger value="workspace" className="px-3">Work</TabsTrigger><TabsTrigger value="brief" className="px-3">Brief</TabsTrigger><TabsTrigger value="outputs" className="px-3">Outputs<span className="hidden text-xs text-muted sm:inline">{outputs.length}</span></TabsTrigger><TabsTrigger value="sources" className="px-3">Sources</TabsTrigger></TabsList>
+        <span className="ml-auto hidden truncate text-xs text-muted md:block">{currentStep?.label}</span>
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-1 xl:grid-cols-[270px_minmax(0,1fr)_340px]">
-        <div className={`${mobilePanel === "workflow" ? "block" : "hidden"} min-h-0 overflow-hidden xl:block`}><WorkflowSidebar steps={steps} activeStep={activeStep} setActiveStep={setActiveStep} onOpenWorkspace={() => setMobilePanel("workspace")} busy={completing} onStatusChange={updateStepStatus} projectId={projectId} onStepsChanged={() => load()} /></div>
-        <section className={`${mobilePanel === "workspace" ? "flex" : "hidden"} min-w-0 flex-col overflow-hidden xl:flex`}>
-          <BriefEditor key={projectId} projectId={projectId} onSaved={() => load()} />
-          {completing && (
-            <div className="flex items-center gap-2 border-b border-emerald-200 bg-emerald-50/50 px-3 py-2 text-xs text-emerald-700">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-600"></span>
-              Summarizing step with AI...
-            </div>
-          )}
-          {showStepReview ? (
-            <StepReview projectId={projectId} step={currentStep!} onReopen={() => updateStepStatus(currentStep!.step_key, "active")} />
-          ) : (
-            <>
-              <div className="workspace-tabs" aria-label="Thinking mode">
-                {tabs.map(t => (
-                  <button
-                    key={t.key}
-                    aria-pressed={tab === t.key}
-                    className={`rounded-md px-3 py-1 text-xs font-medium transition ${tab === t.key ? "bg-ink text-paper" : "text-muted hover:text-ink hover:bg-white/50"}`}
-                    onClick={() => {
-                      setVisitedTabs(previous => previous.includes(t.key) ? previous : [...previous, t.key]);
-                      setTab(t.key);
-                    }}
-                  >{t.label}</button>
-                ))}
-              </div>
-              <div className={tab === "brainstorm" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-                {visitedTabs.includes("brainstorm") && <BrainstormPanel projectId={projectId} onSaveContext={saveBrainstormContext} />}
-              </div>
-              <div className={tab === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-                {visitedTabs.includes("chat") && <ChatPanel projectId={projectId} activeStep={activeStep} onSaveOutput={saveOutput} />}
-              </div>
-            </>
-          )}
-        </section>
-        <div className={`${mobilePanel === "outputs" ? "flex" : "hidden"} min-h-0 flex-col overflow-hidden xl:flex`}>
-          <OutputLibrary projectId={projectId} outputs={outputs} reload={load} />
-          <SourceMaterials projectId={projectId} onOutputSaved={() => load()} />
+      {(["chat","brainstorm"] as const).filter(mode => activity[mode] && (view !== "workspace" || tab !== mode)).map(mode => <div key={mode} role="status" className="flex shrink-0 items-center gap-2 border-b border-line bg-paper px-4 py-2 text-xs"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent"/><button className="min-h-9 text-left text-accent underline" onClick={() => { setView("workspace"); setTab(mode); }}>{mode === "chat" ? "Step response" : "Brainstorm response"} in progress</button><Button variant="ghost" size="sm" className="ml-auto" onClick={() => stopActions.current[mode]()}><Square size={13}/>Stop</Button></div>)}
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[232px_minmax(0,1fr)]">
+        <div className="hidden min-h-0 overflow-hidden lg:block">{sidebar()}</div>
+        <div className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-white">
+          <TabsContent forceMount value="workspace" className={view === "workspace" ? "flex min-h-0 flex-1 flex-col" : "hidden"} aria-label="Work">
+            <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-line px-4 sm:px-6"><h2 className="truncate text-sm font-medium">{currentStep?.label}</h2><div className="flex items-center gap-1" aria-label="Thinking mode">{(["brainstorm","chat"] as const).map(mode => <Button key={mode} variant={tab===mode ? "secondary" : "ghost"} size="sm" className="min-h-9 px-3" aria-pressed={tab===mode} onClick={() => { setVisitedTabs(previous => previous.includes(mode) ? previous : [...previous,mode]);setTab(mode); }}>{mode === "chat" ? "Chat" : "Brainstorm"}</Button>)}</div></div>
+            {completing && <p role="status" className="shrink-0 bg-paper px-4 py-2 text-xs text-muted">Summarizing step…</p>}
+            {showStepReview ? <StepReview projectId={projectId} step={currentStep!} onReopen={() => updateStepStatus(currentStep!.step_key,"active")}/> : <>
+              <div className={tab==="brainstorm" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>{visitedTabs.includes("brainstorm") && <BrainstormPanel key={projectId} projectId={projectId} onSaveContext={saveBrainstormContext} onActivityChange={onBrainstormActivity}/>}</div>
+              <div className={tab==="chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>{visitedTabs.includes("chat") && <ChatPanel key={projectId} projectId={projectId} activeStep={activeStep} onSaveOutput={saveOutput} onActivityChange={onChatActivity}/>}</div>
+            </>}
+          </TabsContent>
+          <TabsContent forceMount value="brief" className={view==="brief" ? "workspace-scroll min-h-0 flex-1 overflow-y-auto py-4 sm:py-6" : "hidden"} aria-label="Brief"><BriefEditor key={projectId} projectId={projectId} onSaved={() => load()} standalone/></TabsContent>
+          <TabsContent forceMount value="outputs" className={view==="outputs" ? "flex min-h-0 flex-1 flex-col" : "hidden"} aria-label="Outputs"><OutputLibrary projectId={projectId} outputs={outputs} reload={load}/></TabsContent>
+          <TabsContent forceMount value="sources" className={view==="sources" ? "workspace-scroll min-h-0 flex-1 overflow-y-auto p-4 sm:p-8" : "hidden"} aria-label="Sources"><div className="mx-auto max-w-4xl"><h2 className="mb-2 text-xl font-semibold">Source materials</h2><p className="mb-6 text-sm text-muted">References, research, and visual boards for this project.</p><SourceMaterials projectId={projectId} onOutputSaved={() => load()}/></div></TabsContent>
         </div>
       </div>
+      </Tabs>
+      <Dialog open={workflowOpen} onOpenChange={setWorkflowOpen}><DialogContent onCloseAutoFocus={event => { event.preventDefault(); workflowTrigger.current?.focus(); }} className="flex h-[min(900px,calc(100dvh-24px))] max-h-[calc(100dvh-24px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-sm"><DialogHeader className="sr-only"><DialogTitle>Project workflow</DialogTitle><DialogDescription>Choose a step or update its progress.</DialogDescription></DialogHeader>{sidebar(true)}</DialogContent></Dialog>
     </main>
   );
 }

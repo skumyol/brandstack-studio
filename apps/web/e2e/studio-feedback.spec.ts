@@ -17,7 +17,7 @@ async function mockWorkspace(page:Page){
 }
 async function openInbox(page:Page){
   await page.goto('/projects/401');
-  if((page.viewportSize()?.width||1440)<1280)await page.getByRole('button',{name:'outputs',exact:true}).click();
+  await page.getByRole('tab',{name:/Outputs/}).click();
   await page.getByRole('button',{name:/^Client feedback/}).click();
   return page.getByRole('region',{name:'Client feedback inbox'});
 }
@@ -27,7 +27,7 @@ test.describe('studio feedback inbox',()=>{
   test('failed feedback loads leave saved work usable and offer a retry',async({page})=>{
     let failed=true;
     await page.route('**/api/projects/401/feedback',route=>failed?route.fulfill({status:503,contentType:'application/json',body:'{"detail":"Client feedback temporarily unavailable"}'}):route.fallback());
-    await page.goto('/projects/401');await expect(page.getByText(output.title,{exact:true})).toBeVisible();
+    await page.goto('/projects/401');await page.getByRole('tab',{name:/Outputs/}).click();await expect(page.getByRole('button',{name:output.title,exact:true})).toBeVisible();
     await page.getByRole('button',{name:/^Client feedback/}).click();const inbox=page.getByRole('region',{name:'Client feedback inbox'});
     await expect(inbox.getByRole('alert')).toContainText('Client feedback temporarily unavailable');
     failed=false;await inbox.getByRole('button',{name:'Retry feedback',exact:true}).click();
@@ -94,7 +94,7 @@ test('a real client comment reaches the studio inbox and can be followed up',asy
     const direction=await post(`/projects/${project.id}/outputs`,{title:output.title,output_type:'positioning',content_markdown:output.content_markdown});
     const share=await studio.request.post(`${target}/api/outputs/${direction.id}/submit`,{data:{}});expect(share.ok()).toBeTruthy();
     const access=await post(`/projects/${project.id}/client-access`,{role:'commenter',expires_days:7});
-    const ownerPage=await studio.newPage();await ownerPage.goto(`${target}/projects/${project.id}`);
+    const ownerPage=await studio.newPage();await ownerPage.goto(`${target}/projects/${project.id}`);await ownerPage.getByRole('tab',{name:/Outputs/}).click();
     await ownerPage.getByRole('button',{name:/^Client feedback/}).click();const inbox=ownerPage.getByRole('region',{name:'Client feedback inbox'});
     await expect(inbox.getByText('Room for a conversation.')).toBeVisible();
     const clientPage=await client.newPage();await clientPage.goto(`${target}/client/${access.token}`);
@@ -111,7 +111,7 @@ test('a real client comment reaches the studio inbox and can be followed up',asy
     await clientPage.getByRole('button',{name:'Approve',exact:true}).click();
     const signature=clientPage.getByRole('dialog');await signature.getByLabel('Full name').fill('Jordan Lee');
     await signature.getByRole('checkbox').check();await signature.getByRole('button',{name:'Confirm approval'}).click();await expect(signature).toBeHidden();
-    await ownerPage.getByRole('button',{name:'Saved outputs',exact:true}).click();
+    await ownerPage.getByRole('tab',{name:/Outputs/}).click();await ownerPage.getByRole('button',{name:'Saved outputs',exact:true}).click();
     await expect(ownerPage.getByRole('combobox',{name:`Status for ${output.title}`})).toHaveValue('approved');
     const library=ownerPage.getByRole('complementary').filter({has:ownerPage.getByRole('heading',{name:'Outputs',exact:true})});
     await library.getByRole('button',{name:'Approvals',exact:true}).click();await expect(library.getByText(/Jordan Lee \(client\)/)).toBeVisible();
@@ -120,7 +120,7 @@ test('a real client comment reaches the studio inbox and can be followed up',asy
     await library.getByRole('textbox',{name:'Output content'}).fill('A revised direction awaiting a fresh review.');
     await library.getByRole('button',{name:'Save',exact:true}).click();
     await expect(ownerPage.getByRole('combobox',{name:`Status for ${output.title}`})).toHaveValue('draft');
-    await clientPage.reload();await expect(clientPage.getByText('The work is taking shape.')).toBeVisible();
+    await clientPage.reload();await expect(clientPage.getByText('Nothing shared yet.')).toBeVisible();
     await library.getByRole('button',{name:'Submit',exact:true}).click();
     await expect(ownerPage.getByRole('combobox',{name:`Status for ${output.title}`})).toHaveValue('reviewed');
     await clientPage.reload();await clientPage.getByRole('button',{name:'Read direction',exact:true}).click();
@@ -150,7 +150,7 @@ test('sharing an empty project explains what the client will see',async({page})=
 });
 
 test('failed visibility checks in sharing have an explicit retry',async({page})=>{
-  await mockWorkspace(page);await page.goto('/projects/401');await expect(page.getByText(output.title,{exact:true})).toBeVisible();
+  await mockWorkspace(page);await page.goto('/projects/401');await page.getByRole('tab',{name:/Outputs/}).click();await expect(page.getByRole('button',{name:output.title,exact:true})).toBeVisible();
   let failed=true;await page.route('**/api/projects/401/outputs',route=>failed?route.fulfill({status:503,contentType:'application/json',body:'{"detail":"Shared work unavailable"}'}):route.fallback());
   await page.getByRole('button',{name:'Share review',exact:true}).click();const shared=page.getByRole('region',{name:'Work visible to clients'});
   await expect(shared.getByRole('alert')).toContainText('Shared work unavailable');failed=false;

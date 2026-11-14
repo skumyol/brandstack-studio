@@ -14,7 +14,7 @@ export class ApiError extends Error {
 }
 
 export async function responseError(res: Response): Promise<ApiError> {
-  let message = `Request failed (${res.status}). Please try again.`;
+  let message = `Request failed (${res.status}). Try again.`;
   let retryAfter = Number(res.headers.get("Retry-After")) || undefined;
   try {
     const body = await res.json();
@@ -35,7 +35,7 @@ export async function responseError(res: Response): Promise<ApiError> {
     if (message === "Rate limit exceeded") message = "Too many requests at once.";
     if (retryAfter && retryAfter > 0) {
       const seconds = Math.ceil(retryAfter);
-      message += ` Please try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
+      message += ` Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`;
     }
   }
   return new ApiError(message, res.status, retryAfter);

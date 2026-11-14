@@ -8,9 +8,9 @@ import { TopNav } from "@/components/TopNav";
 import { MyWork } from "@/components/MyWork";
 
 const projectTypes = [
-  { value: "hotel", label: "Hotel Branding", fields: ["market", "client_name", "operator_name"] },
-  { value: "retail", label: "Retail Branding", fields: ["market", "client_name"] },
-  { value: "place", label: "Place Branding", fields: ["market", "client_name"] },
+  { value: "hotel", label: "Hotel branding", fields: ["market", "client_name", "operator_name"] },
+  { value: "retail", label: "Retail branding", fields: ["market", "client_name"] },
+  { value: "place", label: "Place branding", fields: ["market", "client_name"] },
 ];
 
 function timeAgo(iso: string | null): string {
@@ -103,7 +103,7 @@ export default function ProjectsPage() {
         : await api<Project>("/projects", { method: "POST", body: JSON.stringify(payload) });
       router.push(`/projects/${project.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the project. Please try again.");
+      setError(err instanceof Error ? err.message : "Could not create the project. Try again.");
       creatingRef.current = false;
       setCreating(false);
     }
@@ -124,21 +124,21 @@ export default function ProjectsPage() {
       <TopNav />
       <div className="page-container flex-1">
         <div className="mb-10 flex flex-wrap items-end justify-between gap-6">
-          <div><p className="label mb-4">Your studio / Projects</p><h1 className="display-title text-5xl sm:text-6xl">Good brands start here.</h1><p className="mt-4 text-sm leading-6 text-muted">A place for every brief. A clear path from strategy to handover.</p></div>
+          <div><h1 className="text-3xl font-semibold tracking-tight">Projects</h1><p className="mt-2 text-sm text-muted">Pick up your current work or start a new project.</p></div>
           <button className={showForm ? "studio-button-secondary" : "studio-button"} aria-label={showForm ? "Cancel" : "+ New project"} aria-expanded={showForm} aria-controls="new-project-form" disabled={creating} onClick={() => { setShowForm(!showForm); setError(""); }}>{showForm ? <><X size={16} aria-hidden="true" />Cancel</> : <><span aria-hidden="true">+</span><span>New project</span></>}</button>
         </div>
 
         {error && <div role="alert" className="mb-4 rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}{!showForm && <button className="ml-3 underline" onClick={() => setLoadAttempt(attempt => attempt + 1)}>Retry</button>}</div>}
 
-        {!loading && !error && <dl className="mb-10 grid grid-cols-2 gap-y-6 border-y border-line py-6 sm:grid-cols-4">
+        {!loading && !error && <details className="mb-6"><summary className="cursor-pointer text-sm text-muted">Studio overview</summary><dl className="mt-4 grid grid-cols-2 gap-y-6 border-y border-line py-5 sm:grid-cols-4">
           {[{ label: "Projects in the studio", value: projects.length }, { label: "Saved outputs", value: stats?.total_outputs }, { label: "Conversations", value: stats?.total_messages }, { label: "Critiques", value: stats?.total_critiques }].map(item => <div key={item.label} className="border-l border-line pl-5 first:border-l-0 first:pl-0 sm:pl-8"><dt className="text-xs text-muted">{item.label}</dt><dd className="mt-2 text-3xl font-medium tabular-nums">{item.value ?? "—"}</dd></div>)}
-        </dl>}
+        </dl></details>}
 
         {!loading && !error && projects.length > 0 && <MyWork />}
 
         {showForm && (
           <form id="new-project-form" className="studio-card mb-8 p-6 sm:p-8" onSubmit={createProject}>
-            <div className="mb-6"><p className="label mb-2">A new beginning</p><h2 className="text-xl font-medium">Set the scene.</h2><p className="mt-2 text-sm text-muted">Start with a name. You can develop the brief inside your workspace.</p></div>
+            <div className="mb-6"><p className="label mb-2">New project</p><h2 className="text-xl font-medium">Name the project.</h2><p className="mt-2 text-sm text-muted">Start with a name. You can write the brief inside the project.</p></div>
             <fieldset disabled={creating} className="grid gap-5 sm:grid-cols-2">
               <div><label htmlFor="project-type" className="label">Type</label><select id="project-type" className="input mt-1" value={projectType} onChange={e => setProjectType(e.target.value)}>{projectTypes.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}</select></div>
               <div><label htmlFor="project-name" className="label">Name</label><input id="project-name" autoFocus placeholder="e.g. Morrow House Singapore" required maxLength={255} className="input mt-1" value={name} onChange={e => setName(e.target.value)} /></div>
@@ -163,7 +163,7 @@ export default function ProjectsPage() {
           </form>
         )}
 
-        <div className="mb-5 flex items-center justify-between gap-4"><h2 className="text-lg font-medium">Project collection <span className="ml-2 text-sm font-normal text-muted">{loading ? "" : String(projects.length).padStart(2, "0")}</span></h2><span className="hidden text-xs text-muted sm:block">Brief. Explore. Define. Deliver.</span></div>
+        <div className="mb-5 flex items-center justify-between gap-4"><h2 className="text-lg font-medium">All projects <span className="ml-2 text-sm font-normal text-muted">{loading ? "" : String(projects.length).padStart(2, "0")}</span></h2></div>
         {projects.length > 0 && (
           <div className="mb-5 flex flex-wrap items-center gap-3">
             <div className="relative min-w-[180px] flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-3.5 text-muted" aria-hidden="true" /><input ref={searchRef} aria-label="Search projects" type="search" className="input pl-10" placeholder="Search projects, clients, markets…" value={query} onChange={e => setQuery(e.target.value)} /></div>
@@ -171,7 +171,7 @@ export default function ProjectsPage() {
               <option value="all">All types</option><option value="hotel">Hotel</option><option value="retail">Retail</option><option value="place">Place</option>
             </select>
             <select aria-label="Sort projects" className="input w-auto flex-1 sm:flex-none" value={sortBy} onChange={e => setSortBy(e.target.value as typeof sortBy)}>
-              <option value="activity">Sort: Recent activity</option><option value="progress">Sort: Progress</option><option value="name">Sort: Name</option>
+              <option value="activity">Sort: recent activity</option><option value="progress">Sort: progress</option><option value="name">Sort: name</option>
             </select>
           </div>
         )}
@@ -185,9 +185,9 @@ export default function ProjectsPage() {
               <ArrowRight size={20} aria-hidden="true" className="project-arrow hidden text-accent transition-transform lg:block" />
             </Link>
           ))}
-          {!loading && !error && sorted.length === 0 && <div className="rounded-lg border border-dashed border-line px-6 py-16 text-center"><FolderOpen size={32} strokeWidth={1.25} className="mx-auto mb-5 text-accent" aria-hidden="true" /><h3 className="display-title text-3xl">{projects.length ? "A little too specific?" : "Your next brand starts with a brief."}</h3><p className="mt-3 text-sm text-muted">{projects.length ? "No projects match this filter." : 'No projects yet. Click "New project" to get started.'}</p><button className="studio-button-secondary mt-6" onClick={() => { if (projects.length) { setQuery(""); setFilterType("all"); searchRef.current?.focus(); } else setShowForm(true); }}>{projects.length ? "Clear filters" : "Start a project"}</button></div>}
+          {!loading && !error && sorted.length === 0 && <div className="rounded-lg border border-dashed border-line px-6 py-16 text-center"><FolderOpen size={32} strokeWidth={1.25} className="mx-auto mb-5 text-accent" aria-hidden="true" /><h3 className="display-title text-3xl">{projects.length ? "No matches" : "No projects yet"}</h3><p className="mt-3 text-sm text-muted">{projects.length ? "No projects match this filter." : 'Create a project to write its brief and start the workflow.'}</p><button className="studio-button-secondary mt-6" onClick={() => { if (projects.length) { setQuery(""); setFilterType("all"); searchRef.current?.focus(); } else setShowForm(true); }}>{projects.length ? "Clear filters" : "Start a project"}</button></div>}
         </div>
-        <p className="mt-10 border-t border-line pt-5 text-xs text-muted">BrandStack Studio <span className="mx-2">/</span> Thoughtfully built for the work behind the brand.</p>
+        <p className="mt-10 border-t border-line pt-5 text-xs text-muted">BrandStack Studio</p>
       </div>
     </main>
   );

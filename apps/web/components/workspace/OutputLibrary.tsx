@@ -1,4 +1,7 @@
 "use client";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { MarkdownText } from "./MarkdownText";
 import { api, OutputDocument, OutputVersion, ApprovalRecordOut, askAIOnText } from "@/lib/api";
 import { useState, useEffect, useRef } from "react";
 import { Sparkles } from "lucide-react";
@@ -63,7 +66,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
     setPending(previous => ({ ...previous, [key]: true }));
     setError("");
     try { await action(); }
-    catch (err) { setError(err instanceof Error ? err.message : "Could not complete this action. Please try again."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Could not complete this action. Try again."); }
     finally {
       pendingRef.current.delete(key);
       setPending(previous => { const next = { ...previous }; delete next[key]; return next; });
@@ -73,6 +76,10 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
   const [exportTemplate, setExportTemplate] = useState("strategy_deck");
   const [visualStyle, setVisualStyle] = useState("editorial_minimal");
   const [showExports, setShowExports] = useState(false);
+  const exportTrigger = useRef<HTMLButtonElement>(null);
+  const readingTrigger = useRef<HTMLButtonElement | null>(null);
+  const [readingId, setReadingId] = useState<number | null>(null);
+  const readingOutput = outputs.find(output => output.id === readingId);
   const [critiqueId, setCritiqueId] = useState<number | null>(null);
   const [critiqueMode, setCritiqueMode] = useState("red_team");
   const [approvals, setApprovals] = useState<ApprovalRecordOut[]>([]);
@@ -230,10 +237,10 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
     : outputs.filter(o => categoryTabs.find(t => t.key === activeTab)?.types.includes(o.output_type));
 
   return (
-    <aside className="flex min-h-0 flex-1 flex-col border-l border-line bg-white p-4">
+    <aside className="flex min-h-0 flex-1 flex-col bg-white p-4 sm:px-8 sm:py-6">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-sm font-semibold">{showFeedback ? "Client feedback" : "Outputs"}</h3>
-        <button className="text-xs text-muted hover:text-ink" onClick={() => { setShowFeedback(false); setShowDecisions(false); setShowExports(!showExports); }}>Export</button>
+        <button ref={exportTrigger} className="min-h-10 text-sm text-muted hover:text-ink" onClick={() => { setShowFeedback(false); setShowDecisions(false); setShowExports(!showExports); }}>Export</button>
       </div>
 
       <div className="mb-4 grid grid-cols-3 gap-1 rounded-md bg-paper p-1" aria-label="Project library views">
@@ -248,7 +255,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
         <ClientFeedbackPanel key={projectId} projectId={projectId} revision={feedbackRevision} outputs={outputs} onCountChange={setFeedbackCount} onOpenOutput={output => { setShowFeedback(false); setActiveTab("all"); startEdit(output); }} />
       </div>
       {!showFeedback && !showDecisions && <>
-      {error && <p role="alert" className="mb-2 rounded-md bg-red-50 p-2 text-xs text-red-700">{error}</p>}
+      {error && !showExports && <p role="alert" className="mb-2 rounded-md bg-red-50 p-2 text-xs text-red-700">{error}</p>}
       {editNotice && <p role="status" className="mb-2 text-xs text-amber-700">{editNotice}</p>}
       {collabNotice && (
         <div className="mb-2 rounded-md bg-accent/10 px-2 py-1 text-xs text-accent transition-opacity">
@@ -257,7 +264,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
       )}
 
       {showExports && (
-        <div className="mb-3 rounded-lg border border-line bg-white p-3">
+        <Dialog open={showExports} onOpenChange={setShowExports}><DialogContent onCloseAutoFocus={event => { event.preventDefault(); exportTrigger.current?.focus(); }} className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>Export project</DialogTitle><DialogDescription>Exports include project outputs, including private drafts. Review the file before sharing it.</DialogDescription></DialogHeader>{error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}<div>
           <p className="label mb-3">Deck settings</p>
           <div className="flex gap-1.5">
             <select aria-label="Deck template" className="input flex-1 text-xs" value={exportTemplate} onChange={e => setExportTemplate(e.target.value)}>
@@ -274,18 +281,18 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
           </div>
           <p className="my-3 text-xs leading-5 text-muted">Deck settings apply to JSON, PowerPoint, and InDesign. Word and Markdown include the full written strategy.</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:markdown"]} onClick={() => void runAction("export:markdown", () => exportFile("markdown"))}>MD</button>
-            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:docx"]} onClick={() => void runAction("export:docx", () => exportFile("docx"))}>DOCX</button>
-            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:deck-json"]} onClick={() => void runAction("export:deck-json", () => exportFile("deck-json"))}>JSON</button>
-            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:indesign"]} onClick={() => void runAction("export:indesign", () => exportFile("indesign"))}>IDJS</button>
+            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:markdown"]} onClick={() => void runAction("export:markdown", () => exportFile("markdown"))}>Markdown</button>
+            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:docx"]} onClick={() => void runAction("export:docx", () => exportFile("docx"))}>Word</button>
+            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:deck-json"]} onClick={() => void runAction("export:deck-json", () => exportFile("deck-json"))}>Deck JSON</button>
+            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:indesign"]} onClick={() => void runAction("export:indesign", () => exportFile("indesign"))}>InDesign script</button>
             <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:idml"]} onClick={() => void runAction("export:idml", () => exportFile("idml"))}>IDML</button>
-            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:pptx"]} onClick={() => void runAction("export:pptx", () => exportFile("pptx"))}>PPTX</button>
+            <button className="min-h-11 rounded-md border border-line px-3 py-2 text-xs hover:bg-stonepanel" disabled={pending["export:pptx"]} onClick={() => void runAction("export:pptx", () => exportFile("pptx"))}>PowerPoint</button>
           </div>
           <ExportHistoryList projectId={projectId} revision={exportRevision} />
-        </div>
+        </div></DialogContent></Dialog>
       )}
 
-      <p className="mb-3 text-xs leading-5 text-muted">Drafts stay in the studio. Submit an output to make it visible through client review links.</p>
+      <p className="mb-3 text-xs leading-5 text-muted">Drafts are private. Submit work when it is ready for client review.</p>
       <div className="mb-2 flex flex-wrap gap-1">
         {categoryTabs.map(tab => (
           <button
@@ -296,14 +303,14 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
         ))}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+      <div className="workspace-scroll min-h-0 flex-1 space-y-4 overflow-y-auto">
         {filtered.map(output => (
-          <div key={output.id} className="rounded-lg border border-line bg-white/70 p-2.5">
+          <div key={output.id} className="rounded-lg border border-line bg-white p-4 sm:p-5">
             {editingId === output.id ? (
               <div className="space-y-1.5">
                 <input className="input text-xs" value={editTitle} aria-label="Output title" onChange={e => updateEdit({title:e.target.value})} />
                 {["reviewed", "approved", "used_in_deck"].includes(output.status) && <p className="rounded-md bg-paper p-3 text-xs leading-5 text-muted">Saving changes creates a private draft and removes this direction from client review. Submit it again when the revision is ready.</p>}
-                <textarea ref={editTextarea} className="input min-h-[160px] text-xs" value={editContent} aria-label="Output content" onChange={e => updateEdit({content:e.target.value})} />
+                <textarea ref={editTextarea} className="input min-h-[360px] text-base leading-7" value={editContent} aria-label="Output content" onChange={e => updateEdit({content:e.target.value})} />
                 <div className="flex flex-wrap gap-1.5">
                   <button disabled={pending[`save:${output.id}`] || askAILoading} className="studio-button text-xs px-2.5 py-1" onClick={() => void saveEdit(output.id)}>{pending[`save:${output.id}`] ? "Saving…" : "Save"}</button>
                   <button className="studio-button-secondary text-xs px-2.5 py-1" onClick={cancelEdit}>Cancel</button>
@@ -313,7 +320,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                       <option value="expand">Expand</option>
                       <option value="shorten">Shorten</option>
                       <option value="critique">Critique</option>
-                      <option value="translate">Translate CN</option>
+                      <option value="translate">Translate to Chinese</option>
                     </select>
                     <button
                       className="flex items-center gap-1 rounded-full border border-accent/30 px-2 py-0.5 text-xs text-accent hover:bg-accent/10 transition"
@@ -354,7 +361,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                 <div className="flex items-center gap-1.5">
                   <span className="min-w-0 flex-1 truncate text-xs uppercase tracking-wider text-muted">{output.output_type.replace(/_/g, " ")}</span>
                   <select
-                    className={`rounded-full px-1.5 py-0.5 text-xs uppercase tracking-wider border-0 cursor-pointer ${statusClasses[output.status] || statusClasses.draft}`}
+                    className={`rounded-md px-2 py-1 text-xs border-0 cursor-pointer ${statusClasses[output.status] || statusClasses.draft}`}
                     aria-label={`Status for ${output.title}`}
                     disabled={pending[`status:${output.id}`]}
                     value={output.status}
@@ -363,12 +370,12 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                     {statusOptions.map(s => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
                   </select>
                 </div>
-                <div className="mt-1 text-xs font-medium">{output.title}</div>
+                <button className="mt-2 block min-h-10 text-left text-base font-semibold hover:text-accent" onClick={event => { readingTrigger.current = event.currentTarget; setReadingId(output.id); }}>{output.title}</button>
                 <p className="mt-2 text-xs text-muted">{["reviewed", "approved", "used_in_deck"].includes(output.status) ? "Visible in client review" : "Studio only"}{output.agent_id === "system_summary" ? " · Workflow summary" : ""}</p>
-                <p className="mt-0.5 line-clamp-3 text-xs leading-4 text-muted">{output.content_markdown}</p>
+                <p className="mt-1 line-clamp-3 text-sm leading-6 text-muted">{output.content_markdown.replace(/^#{1,6}\s+/gm, "").replace(/[*_`]/g, "").replace(/^[-*]\s+/gm, "")} </p>
                 <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
                   <select className="rounded border border-line bg-transparent px-1 text-xs text-muted" value={critiqueMode} onChange={e => setCritiqueMode(e.target.value)}>
-                    <option value="red_team">Red Team</option>
+                    <option value="red_team">Red team</option>
                     <option value="internal">Internal</option>
                   </select>
                   <button className="text-accent hover:underline" disabled={pending[`critique:${output.id}`]} onClick={() => void runCritique(output.id)}>Critique</button>
@@ -422,9 +429,10 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
             )}
           </div>
         ))}
-        {filtered.length === 0 && <div className="rounded-lg border border-dashed border-line p-5"><h3 className="text-sm font-medium">{outputs.length ? "No outputs in this category" : "Keep the thinking that matters."}</h3><p className="mt-2 text-sm leading-6 text-muted">{outputs.length ? "Choose All to see every saved output." : "Save a chat response or brainstorm as an output. Your strategy, review history, and exports will live here."}</p>{outputs.length > 0 && <button className="mt-3 text-sm text-accent underline" onClick={() => setActiveTab("all")}>Show all outputs</button>}</div>}
+        {filtered.length === 0 && <div className="rounded-lg border border-dashed border-line p-5"><h3 className="text-sm font-medium">{outputs.length ? "No outputs in this category" : "No saved outputs yet"}</h3><p className="mt-2 text-sm leading-6 text-muted">{outputs.length ? "Choose All to see every saved output." : "Save a chat or brainstorm reply as an output. Each output keeps its versions, reviews, and exports here."}</p>{outputs.length > 0 && <button className="mt-3 text-sm text-accent underline" onClick={() => setActiveTab("all")}>Show all outputs</button>}</div>}
       </div>
       </>}
+      <Dialog open={!!readingOutput} onOpenChange={open => { if (!open) setReadingId(null); }}><DialogContent onCloseAutoFocus={event => { event.preventDefault(); readingTrigger.current?.focus(); }} className="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-4xl"><DialogHeader className="shrink-0 pr-8"><DialogTitle className="text-xl">{readingOutput?.title}</DialogTitle><DialogDescription>{readingOutput?.output_type.replace(/_/g," ")} · Version {readingOutput?.version} · {readingOutput && ["reviewed","approved","used_in_deck"].includes(readingOutput.status) ? "Visible in client review" : "Studio only"}</DialogDescription></DialogHeader><div className="workspace-scroll min-h-0 overflow-y-auto py-3"><MarkdownText content={readingOutput?.content_markdown || ""} className="client-prose mx-auto max-w-[72ch] text-base"/></div><div className="shrink-0 border-t border-line pt-4"><Button variant="outline" onClick={() => { if (readingOutput) startEdit(readingOutput); setReadingId(null); }}>Edit output</Button></div></DialogContent></Dialog>
     </aside>
   );
 }

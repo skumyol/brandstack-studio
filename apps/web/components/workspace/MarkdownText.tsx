@@ -149,11 +149,11 @@ export function MarkdownText({ content, className }: { content: string; classNam
     } else if (trimmed.startsWith("> ")) {
       elements.push(<blockquote key={key++} className="my-3 border-l-2 border-accent pl-4 italic">{renderInline(trimmed.slice(2))}</blockquote>);
     } else if (trimmed.startsWith("### ")) {
-      elements.push(<h4 key={key++} className="mt-2 text-xs font-semibold">{renderInline(trimmed.slice(4))}</h4>);
+      elements.push(<h4 key={key++} className="mt-3 text-[13px] font-semibold">{renderInline(trimmed.slice(4))}</h4>);
     } else if (trimmed.startsWith("## ")) {
-      elements.push(<h3 key={key++} className="mt-2 text-sm font-semibold">{renderInline(trimmed.slice(3))}</h3>);
+      elements.push(<h3 key={key++} className="display-title mt-4 text-lg">{renderInline(trimmed.slice(3))}</h3>);
     } else if (trimmed.startsWith("# ")) {
-      elements.push(<h2 key={key++} className="mt-2 text-sm font-bold">{renderInline(trimmed.slice(2))}</h2>);
+      elements.push(<h2 key={key++} className="display-title mt-4 text-2xl">{renderInline(trimmed.slice(2))}</h2>);
     } else if (trimmed === "---") {
       elements.push(<hr key={key++} className="my-2 border-line" />);
     } else if (trimmed === "") {

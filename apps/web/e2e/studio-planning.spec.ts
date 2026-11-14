@@ -73,13 +73,14 @@ test('an upcoming step can be opened, planned, and started in parallel', async (
   await page.goto('/projects/401');
   const sidebar = page.getByRole('complementary', { name: 'Project workflow' });
   await sidebar.getByRole('button', { name: /Naming/ }).click();
-  await expect(sidebar.getByText(/This step is upcoming/)).toBeVisible();
+  await sidebar.getByText('Step details',{exact:true}).click();
+  await expect(sidebar.getByText('Start this step alongside the current work.',{exact:true})).toBeVisible();
   await sidebar.getByLabel('Step owner').selectOption('5');
   await sidebar.getByLabel('Step due date').fill('2026-12-01');
   await expect(sidebar.getByRole('button', { name: /Naming/ })).toContainText('Ana');
   await sidebar.getByRole('button', { name: 'Start this step now' }).click();
   await expect(sidebar.getByRole('button', { name: /Naming/ })).toContainText('In progress');
-  await expect(sidebar.getByRole('button', { name: 'Mark complete', exact: true })).toBeVisible();
+  await expect(sidebar.getByRole('button', { name: 'Complete step', exact: true })).toBeVisible();
   expect(state.patches).toEqual(expect.arrayContaining([
     { key: 'naming', plan: true, payload: { assignee_id: 5 } },
     { key: 'naming', plan: true, payload: { due_date: '2026-12-01' } },
@@ -93,9 +94,10 @@ for (const width of [375, 768]) {
     const state = { steps: baseSteps(), comments: [], patches: [] as unknown[] };
     await mockStudio(page, state);
     await page.goto('/projects/401');
-    await page.getByRole('button', { name: 'workflow', exact: true }).click();
+    await page.getByRole('button', { name: 'Workflow', exact: true }).click();
     const sidebar = page.getByRole('complementary', { name: 'Project workflow' });
     await sidebar.getByRole('button', { name: /Naming/ }).click();
+  await sidebar.getByText('Step details',{exact:true}).click();
     await expect(sidebar.getByLabel('Step owner')).toBeVisible();
     await sidebar.getByLabel('Step owner').selectOption('5');
     await expect(sidebar.getByLabel('Step owner')).toHaveValue('5');
@@ -106,9 +108,10 @@ for (const width of [375, 768]) {
       { key: 'naming', plan: true, payload: { due_date: '2026-12-01' } },
     ]);
     await sidebar.getByRole('button', { name: 'Open step workspace' }).click();
-    await expect(page.getByRole('button', { name: 'workspace', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('tab', { name: 'Work', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(sidebar).toBeHidden();
-    await page.getByRole('button', { name: 'workflow', exact: true }).click();
+    await page.getByRole('button', { name: 'Workflow', exact: true }).click();
+    await sidebar.getByText('Step details',{exact:true}).click();
     await expect(sidebar.getByLabel('Step owner')).toHaveValue('5');
     await expect(sidebar.getByLabel('Step due date')).toHaveValue('2026-12-01');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -118,6 +121,7 @@ for (const width of [375, 768]) {
 test('outputs show studio-only comments', async ({ page }) => {
   await mockStudio(page, { steps: baseSteps(), comments: [], patches: [] });
   await page.goto('/projects/401');
+  await page.getByRole('tab',{name:/Outputs/}).click();
   await page.getByRole('button', { name: 'Comments' }).click();
   const comments = page.getByLabel('Studio comments');
   await expect(comments.getByText('Clients never see these comments')).toBeVisible();
@@ -129,6 +133,7 @@ test('outputs show studio-only comments', async ({ page }) => {
 test('visual board shows image sources and reads the board with Qwen vision', async ({ page }) => {
   await mockStudio(page, { steps: baseSteps(), comments: [], patches: [] });
   await page.goto('/projects/401');
+  await page.getByRole('tab',{name:'Sources',exact:true}).click();
   const panel = page.getByRole('region', { name: 'Source materials' });
   await panel.getByRole('button', { name: 'Visual board (1)' }).click();
   await expect(panel.getByRole('img', { name: 'Lobby.png' })).toBeVisible();

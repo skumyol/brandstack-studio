@@ -63,12 +63,13 @@ for (const width of [375,768,1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByRole('button',{name:'What makes this brand worth choosing?'}).click();
     await expect(page.getByRole('textbox',{name:'Brainstorm message'})).toHaveValue('What makes this brand worth choosing?');
-    if (width < 1280) await page.getByRole('button',{name:'workflow',exact:true}).click();
-    await expect(page.getByRole('button',{name:'Mark complete & continue →'})).toBeInViewport();
+    if (width < 1024) await page.getByRole('button',{name:'Workflow',exact:true}).click();
+    await expect(page.getByRole('button',{name:'Complete step'})).toBeInViewport();
     const list = page.getByRole('complementary',{name:'Project workflow'}).locator('.workspace-scroll');
     await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
     await expect(page.getByRole('button',{name:/16 Brand development/})).toBeInViewport();
-    if (width < 1280) await page.getByRole('button',{name:'outputs',exact:true}).click();
+    if (width < 1024) await page.keyboard.press('Escape');
+    await page.getByRole('tab',{name:'Sources',exact:true}).click();
     await expect(page.getByRole('button',{name:'Upload source'})).toBeInViewport();
   });
 }
@@ -146,11 +147,12 @@ test('model picker fits the mobile viewport, retries an empty catalog, and resto
     await route.fulfill(attempts === 1 ? {status:503,contentType:'application/json',body:'{"detail":"Catalog unavailable"}'} : {contentType:'application/json',body:'[]'});
   });
   await page.goto('/projects/401');
-  const trigger = page.getByRole('button',{name:'Auto (step-aware)',exact:true});
+  await page.getByRole('button',{name:'AI options',exact:true}).click();
+  const trigger = page.getByRole('button',{name:'Auto',exact:true});
   await trigger.click();
   const picker = page.getByRole('dialog',{name:'Choose an AI model'});
   await expect(picker).toBeVisible();
-  await expect(page.getByRole('textbox',{name:'Search models',exact:true})).toBeFocused();
+  await expect(page.getByRole('combobox',{name:'Search models',exact:true})).toBeFocused();
   const bounds = await picker.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(375);
@@ -359,4 +361,59 @@ for(const name of ['Share review','Preview deck'])test(`${name} returns focus to
  await page.goto('/projects/401');const opener=page.getByRole('button',{name,exact:true});await opener.click();
  await expect(page.getByRole('dialog')).toBeVisible();await page.keyboard.press('Escape');
  await expect(page.getByRole('dialog')).toBeHidden();await expect(opener).toBeFocused();
+});
+
+for (const mode of ['brainstorm', 'chat']) test(`${mode} stays cancellable across project views without starting a second request`, async ({page}) => {
+  await page.goto('/projects/401');
+  if (mode === 'chat') await page.getByRole('button',{name:'Chat',exact:true}).click();
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith('/stream')) {
+        document.documentElement.dataset.streamRequests = String(Number(document.documentElement.dataset.streamRequests || 0) + 1);
+        return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => {
+          document.documentElement.dataset.redesignAborted = 'true';
+          reject(new DOMException('Stopped', 'AbortError'));
+        }));
+      }
+      return original(input, init);
+    };
+  });
+  const composer = page.getByRole('textbox',{name: mode === 'chat' ? 'Chat message' : 'Brainstorm message'});
+  await composer.fill('Keep this response running while I read the brief.');
+  await page.getByRole('button',{name:'Send',exact:true}).click();
+  await page.getByRole('tab',{name:'Brief',exact:true}).click();
+  await expect(page.getByRole('button',{name:/response in progress/})).toBeVisible();
+  await page.getByRole('tab',{name:/Outputs/}).click();
+  await page.getByRole('button',{name:'Stop',exact:true}).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.redesignAborted)).toBe('true');
+  expect(await page.evaluate(() => document.documentElement.dataset.streamRequests)).toBe('1');
+  await page.getByRole('tab',{name:'Work',exact:true}).click();
+  await expect(composer).toBeEnabled();
+});
+
+test('AI model selection supports search and keyboard selection and returns focus', async ({page}) => {
+  await page.route('**/api/models', route => route.fulfill({contentType:'application/json',body:JSON.stringify([{provider:'openai',model:'test-model',label:'Pinned test model',good_for:['strategy']}])}));
+  await page.goto('/projects/401');
+  await page.getByRole('button',{name:'AI options',exact:true}).click();
+  await page.getByRole('button',{name:'Auto',exact:true}).click();
+  const search = page.getByRole('combobox',{name:'Search models',exact:true});
+  await search.fill('Pinned test');
+  await search.press('ArrowDown');
+  await search.press('Enter');
+  await expect(page.getByRole('dialog',{name:'Choose an AI model'})).toBeHidden();
+  await expect(page.getByRole('button',{name:'Pinned test model',exact:true})).toBeFocused();
+});
+
+test('conversation drafts survive project navigation and IME Enter does not submit', async ({page}) => {
+  await page.goto('/projects/401');
+  const composer = page.getByRole('textbox',{name:'Brainstorm message'});
+  await composer.fill('保留这段文字');
+  await composer.dispatchEvent('keydown',{key:'Enter',code:'Enter',isComposing:true});
+  await expect(composer).toHaveValue('保留这段文字');
+  await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeHidden();
+  await page.getByRole('tab',{name:'Brief',exact:true}).click();
+  await page.getByRole('tab',{name:'Sources',exact:true}).click();
+  await page.getByRole('tab',{name:'Work',exact:true}).click();
+  await expect(composer).toHaveValue('保留这段文字');
 });

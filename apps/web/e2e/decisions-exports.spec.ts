@@ -44,6 +44,7 @@ function mockWorkspace(page: Page, opts: { decisions?: unknown[]; jobs?: unknown
 test('decisions tab lists entries with rationale and linked outputs', async ({ page }) => {
   mockWorkspace(page);
   await page.goto('/projects/401');
+  await page.getByRole('tab',{name:/Outputs/}).click();
   await page.getByRole('button', { name: 'Decisions' }).click();
   await expect(page.getByText('Position around quiet luxury')).toBeVisible();
   await expect(page.getByText('Heritage angle was too crowded in this market.')).toBeVisible();
@@ -53,6 +54,7 @@ test('decisions tab lists entries with rationale and linked outputs', async ({ p
 test('decision form posts decision, rationale and linked output ids', async ({ page }) => {
   const posted = mockWorkspace(page);
   await page.goto('/projects/401');
+  await page.getByRole('tab',{name:/Outputs/}).click();
   await page.getByRole('button', { name: 'Decisions' }).click();
   await page.getByRole('button', { name: 'Log a decision' }).click();
   await page.locator('#decision-text').fill('Go with route B');
@@ -66,6 +68,7 @@ test('decision form posts decision, rationale and linked output ids', async ({ p
 test('decisions empty state when none recorded', async ({ page }) => {
   mockWorkspace(page, { decisions: [] });
   await page.goto('/projects/401');
+  await page.getByRole('tab',{name:/Outputs/}).click();
   await page.getByRole('button', { name: 'Decisions' }).click();
   await expect(page.getByText('No decisions yet.')).toBeVisible();
 });
@@ -73,6 +76,7 @@ test('decisions empty state when none recorded', async ({ page }) => {
 test('export drawer shows export job history', async ({ page }) => {
   mockWorkspace(page);
   await page.goto('/projects/401');
+  await page.getByRole('tab',{name:/Outputs/}).click();
   await page.getByRole('button', { name: 'Export' }).click();
   await expect(page.getByText('Export history')).toBeVisible();
   await expect(page.getByText('brandstack_deck.pptx')).toBeVisible();
@@ -83,6 +87,7 @@ test('export drawer shows export job history', async ({ page }) => {
 test('export history empty state', async ({ page }) => {
   mockWorkspace(page, { jobs: [] });
   await page.goto('/projects/401');
+  await page.getByRole('tab',{name:/Outputs/}).click();
   await page.getByRole('button', { name: 'Export' }).click();
   await expect(page.getByText('No exports yet.')).toBeVisible();
 });

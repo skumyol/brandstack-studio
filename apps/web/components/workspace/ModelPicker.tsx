@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useMemo, useState } from "react";
 import { api, ModelInfo, OpenRouterModel } from "@/lib/api";
-import { Check, ChevronDown, Eye, Search, Wrench } from "lucide-react";
+import { Check, ChevronDown, Eye, Wrench } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ModelSelector, ModelSelectorTrigger, ModelSelectorContent, ModelSelectorInput, ModelSelectorList, ModelSelectorEmpty, ModelSelectorGroup, ModelSelectorItem, ModelSelectorName } from "@/components/ai-elements/model-selector";
 
 function fmtCtx(n: number): string {
   if (!n) return "";
@@ -33,60 +34,14 @@ export function ModelPicker({ provider, model, models, disabled, title, onChange
   const [orModels, setOrModels] = useState<OpenRouterModel[]>([]);
   const [orLoaded, setOrLoaded] = useState(false);
   const [orLoading, setOrLoading] = useState(false);
-  const popupId = useId();
-  const popupRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const [position, setPosition] = useState({ top: 0, left: 0, width: 320, maxHeight: 340 });
   const [orError, setOrError] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  // Lazy-load the OpenRouter catalog the first time the picker opens
   useEffect(() => {
     if (!open || orLoaded) return;
-    setOrLoaded(true);
-    setOrLoading(true);
-    setOrError(false);
-    api<OpenRouterModel[]>("/models/openrouter")
-      .then(setOrModels)
-      .catch(() => setOrError(true)).finally(() => setOrLoading(false));
+    let cancelled = false;
+    setOrLoading(true); setOrError(false);
+    api<OpenRouterModel[]>("/models/openrouter").then(result => { if (!cancelled) { setOrModels(result); setOrLoaded(true); } }).catch(() => { if (!cancelled) { setOrError(true); setOrLoaded(true); } }).finally(() => { if (!cancelled) setOrLoading(false); });
+    return () => { cancelled = true; };
   }, [open, orLoaded]);
-
-  // Close on outside click / Escape
-  useEffect(() => {
-    if (!open) return;
-    function onDown(e: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node) && !popupRef.current?.contains(e.target as Node)) setOpen(false);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") { setOpen(false); triggerRef.current?.focus(); }
-    }
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    searchRef.current?.focus();
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    function place() {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const width = Math.min(420, window.innerWidth - 32);
-      const below = window.innerHeight - rect.bottom - 16;
-      const above = rect.top - 16;
-      const height = Math.min(400, Math.max(below, above));
-      setPosition({top: below >= Math.min(300, above) ? rect.bottom + 6 : Math.max(8, rect.top - height - 6),left:Math.max(16,Math.min(rect.left,window.innerWidth - width - 16)),width,maxHeight:Math.max(120,height - 60)});
-    }
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
-  }, [open]);
-
   const needle = query.trim().toLowerCase();
 
   const filteredCurated = useMemo(() => {
@@ -123,110 +78,19 @@ export function ModelPicker({ provider, model, models, disabled, title, onChange
     return or?.name || model;
   }, [provider, model, models, orModels]);
 
-  function select(p: string, m: string) {
-    onChange(p, m);
-    setOpen(false);
-    setQuery("");
-    triggerRef.current?.focus();
-  }
 
+  function select(p: string, m: string) { onChange(p, m); setOpen(false); setQuery(""); }
   const isSelected = (p: string, m: string) => provider === p && model === m;
-
-  return (
-    <div ref={rootRef} className="relative">
-      <button
-        ref={triggerRef}
-        aria-expanded={open}
-        aria-controls={popupId}
-        aria-haspopup="dialog"
-        type="button"
-        className="input flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted max-w-[220px]"
-        onClick={() => setOpen(o => !o)}
-        disabled={disabled}
-        title={title || "Model selection. Auto picks the best model for each workflow step"}
-      >
-        <span className="min-w-0 flex-1 truncate text-left">{selectedLabel}</span>
-        <ChevronDown className="h-3 w-3 shrink-0" />
-      </button>
-      {open && createPortal(
-        <div ref={popupRef} id={popupId} role="dialog" aria-label="Choose an AI model" style={{position:"fixed",top:position.top,left:position.left,width:position.width}} className="z-[100] flex flex-col rounded-lg border border-line bg-white shadow-xl" onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node) && !rootRef.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
-          <div className="flex items-center gap-1.5 border-b border-line p-2">
-            <Search className="h-3.5 w-3.5 text-muted" />
-            <input
-              ref={searchRef}
-              className="flex-1 bg-transparent text-xs outline-none placeholder:text-muted"
-              aria-label="Search models"
-              placeholder="Search models…"
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-            />
-          </div>
-          <div style={{maxHeight:position.maxHeight}} className="workspace-scroll overflow-y-auto p-1">
-            <button
-              className={`flex w-full items-center gap-2 min-h-11 rounded-md px-3 py-2 text-left text-sm hover:bg-stonepanel ${isSelected("auto", "auto") ? "bg-stonepanel" : ""}`}
-              onClick={() => select("auto", "auto")}
-            >
-              <span className="flex-1 font-medium">Auto (step-aware)</span>
-              {isSelected("auto", "auto") && <Check className="h-3 w-3 text-accent" />}
-            </button>
-
-            {filteredCurated.length > 0 && (
-              <>
-                <div className="px-2 pb-0.5 pt-2 text-xs font-medium uppercase tracking-wider text-muted">Curated</div>
-                {filteredCurated.map(m => (
-                  <button
-                    key={`${m.provider}/${m.model}`}
-                    className={`flex w-full items-center gap-2 min-h-11 rounded-md px-3 py-2 text-left text-sm hover:bg-stonepanel ${isSelected(m.provider, m.model) ? "bg-stonepanel" : ""}`}
-                    onClick={() => select(m.provider, m.model)}
-                  >
-                    <span className="min-w-0 flex-1 truncate">{m.label}</span>
-                    <span className="shrink-0 text-xs text-muted">{m.provider}</span>
-                    {isSelected(m.provider, m.model) && <Check className="h-3 w-3 shrink-0 text-accent" />}
-                  </button>
-                ))}
-              </>
-            )}
-
-            <div className="px-2 pb-0.5 pt-2 text-xs font-medium uppercase tracking-wider text-muted">
-              OpenRouter {orModels.length > 0 && `(${orModels.length})`}
-            </div>
-            {!orLoaded || orLoading ? (
-              <div className="px-2 py-1.5 text-xs text-muted animate-pulse">Loading model catalog…</div>
-            ) : orError ? (
-              <div className="px-2 py-1.5 text-xs text-red-600">Couldn't load OpenRouter models. <button className="ml-2 underline" onClick={() => setOrLoaded(false)}>Retry</button></div>
-            ) : filteredOr.length === 0 ? (
-              <div className="px-2 py-1.5 text-xs text-muted">{query ? `No models match "${query}".` : "No models are available in the catalog."}</div>
-            ) : (
-              filteredOr.map(([vendor, list]) => (
-                <div key={vendor}>
-                  <div className="px-2 pt-1.5 text-xs font-medium text-muted/70">{vendor}</div>
-                  {list.map(m => (
-                    <button
-                      key={m.id}
-                      className={`flex w-full items-center gap-1.5 min-h-11 rounded-md px-3 py-2 text-left text-sm hover:bg-stonepanel ${isSelected("openrouter", m.id) ? "bg-stonepanel" : ""}`}
-                      onClick={() => select("openrouter", m.id)}
-                      title={m.description || m.id}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{m.name}</span>
-                      <span className="flex shrink-0 items-center gap-1">
-                        {m.input_modalities.includes("image") && <Eye className="h-3 w-3 text-muted" />}
-                        {m.supports_tools && <Wrench className="h-3 w-3 text-muted" />}
-                        {m.context_length > 0 && <span className="text-xs text-muted">{fmtCtx(m.context_length)}</span>}
-                        {m.is_free ? (
-                          <span className="rounded-full bg-emerald-100 px-1 py-px text-xs font-medium text-emerald-700">FREE</span>
-                        ) : (
-                          <span className="text-xs text-muted">{fmtPrice(m.prompt_price_per_m)}/{fmtPrice(m.completion_price_per_m)}</span>
-                        )}
-                        {isSelected("openrouter", m.id) && <Check className="h-3 w-3 text-accent" />}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      , document.body)}
-    </div>
-  );
+  return <ModelSelector open={open} onOpenChange={setOpen}>
+    <ModelSelectorTrigger asChild><Button variant="outline" className="w-full justify-between font-normal" disabled={disabled} title={title || "Choose an AI model"}><span className="truncate">{provider === "auto" ? "Auto" : selectedLabel}</span><ChevronDown size={15}/></Button></ModelSelectorTrigger>
+    <ModelSelectorContent title="Choose an AI model" aria-describedby={undefined} className="max-h-[min(600px,85dvh)] w-[calc(100%-32px)] overflow-hidden sm:max-w-lg">
+      <ModelSelectorInput className="pr-12" aria-label="Search models" placeholder="Search models…" value={query} onValueChange={setQuery}/>
+      <ModelSelectorList className="max-h-[min(450px,65dvh)]">
+        <ModelSelectorGroup heading="Automatic"><ModelSelectorItem value="auto step-aware" onSelect={() => select("auto", "auto")} className="min-h-11"><ModelSelectorName>Auto (step-aware)</ModelSelectorName>{isSelected("auto", "auto") && <Check size={15}/>}</ModelSelectorItem></ModelSelectorGroup>
+        {filteredCurated.length > 0 && <ModelSelectorGroup heading="Recommended">{filteredCurated.map(m => <ModelSelectorItem key={`${m.provider}/${m.model}`} value={`${m.provider} ${m.model} ${m.label} ${m.good_for.join(" ")}`} onSelect={() => select(m.provider,m.model)} className="min-h-11"><ModelSelectorName>{m.label}</ModelSelectorName><span className="text-xs text-muted">{m.provider}</span>{isSelected(m.provider,m.model) && <Check size={15}/>}</ModelSelectorItem>)}</ModelSelectorGroup>}
+        {orLoading ? <p role="status" className="p-4 text-sm text-muted">Loading model catalog…</p> : orError ? <p role="alert" className="p-4 text-sm text-red-700">Couldn't load OpenRouter models. <button className="min-h-11 px-2 underline" onClick={() => setOrLoaded(false)}>Retry</button></p> : !orModels.length ? <p className="p-4 text-sm text-muted">No models are available in the catalog.</p> : filteredOr.map(([vendor,list]) => <ModelSelectorGroup key={vendor} heading={vendor}>{list.map(m => <ModelSelectorItem key={m.id} value={`${m.id} ${m.name} ${vendor}`} onSelect={() => select("openrouter",m.id)} title={m.description || m.id} className="min-h-11 gap-2"><ModelSelectorName>{m.name}</ModelSelectorName><span className="flex items-center gap-2 text-xs text-muted">{m.input_modalities.includes("image") && <Eye size={13} aria-label="Image support"/>}{m.supports_tools && <Wrench size={13} aria-label="Tool support"/>}<span className="hidden sm:inline">{fmtCtx(m.context_length)}</span><span>{m.is_free ? "Free" : `${fmtPrice(m.prompt_price_per_m)}/${fmtPrice(m.completion_price_per_m)}`}</span>{isSelected("openrouter",m.id) && <Check size={15}/>}</span></ModelSelectorItem>)}</ModelSelectorGroup>)}
+        <ModelSelectorEmpty>No matching models. Try another search.</ModelSelectorEmpty>
+      </ModelSelectorList>
+    </ModelSelectorContent>
+  </ModelSelector>;
 }

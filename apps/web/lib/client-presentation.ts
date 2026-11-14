@@ -10,7 +10,7 @@ export function useClientPresentation(token: string) {
   useEffect(() => {
     let cancelled = false;
     setError(""); setData(null);
-    Promise.all([api<ClientSlide[]>(`/client/${token}/presentation`),api<PresentationView>(`/client/${token}`)]).then(([slides,view]) => { if (!cancelled) setData({slides,view}); }).catch(err => { if (!cancelled) setError(err instanceof Error ? err.message : "Could not load the presentation. Please try again."); });
+    Promise.all([api<ClientSlide[]>(`/client/${token}/presentation`),api<PresentationView>(`/client/${token}`)]).then(([slides,view]) => { if (!cancelled) setData({slides,view}); }).catch(err => { if (!cancelled) setError(err instanceof Error ? err.message : "Could not load the presentation. Try again."); });
     return () => { cancelled = true; };
   },[token,attempt]);
   return {data,error,retry:() => setAttempt(value=>value+1)};

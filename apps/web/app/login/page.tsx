@@ -30,7 +30,7 @@ export default function LoginPage() {
       if (mounted.current) router.replace("/projects");
     } catch (err) {
       if (!mounted.current) return;
-      setError(err instanceof TypeError ? "Could not connect. Check your connection and try again." : err instanceof Error ? err.message : "Please try again.");
+      setError(err instanceof TypeError ? "Could not connect. Check your connection and try again." : err instanceof Error ? err.message : "Try again.");
       pendingRef.current = false;
       setSubmitting(false);
     }
@@ -40,7 +40,7 @@ export default function LoginPage() {
       <form onSubmit={submit} className="w-full" aria-busy={submitting}>
         <Link href="/" className="label mb-4 block">BrandStack Studio</Link>
         <h1 className="display-title mb-3 mt-10 text-5xl">Log in</h1>
-        <p className="mb-8 text-sm leading-6 text-muted">Pick up where your thinking left off.</p>
+        <p className="mb-8 text-sm leading-6 text-muted">Use your studio email and password.</p>
         <fieldset disabled={submitting} className="space-y-4">
           <div><label htmlFor="auth-email" className="label">Email</label><input id="auth-email" name="email" type="email" required autoComplete="username" className="input mt-2" value={email} onChange={e => setEmail(e.target.value)} /></div>
           <div><label htmlFor="auth-password" className="label">Password</label><input id="auth-password" name="password" className="input mt-2" type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></div>
