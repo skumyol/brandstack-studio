@@ -209,17 +209,13 @@ class TestStepGuidance:
 
 
 class TestToolGating:
-    def test_deliverable_requests_stream_without_tools(self):
-        from app.services.tools import wants_tools
-        for msg in ("Define 2–4 audience segments by motivation and decision trigger, ranked.",
-                    "Develop 3 positioning routes and recommend one.", "Make this sharper"):
-            assert not wants_tools(msg), msg
-
-    def test_research_requests_get_tools(self):
-        from app.services.tools import wants_tools
-        for msg in ("Research hotels in Kennedy Town", "What did we do on past projects for retail?",
-                    "Analyze the attached PDF", "Find examples of heritage conversions", "latest F&B trends in HK"):
-            assert wants_tools(msg), msg
+    def test_tools_are_assigned_by_role(self):
+        from app.services.tools import tools_for_role
+        names = lambda role: {t["function"]["name"] for t in tools_for_role(role)}
+        assert names("strategy_critic") == {"search_project", "file_read"}
+        assert names("research_analyst") == {"web_search"}
+        assert names("source_analyst") == {"vision_analyze"}
+        assert names("memory_curator") == names("embedding") == names("unknown") == set()
 
     def test_tool_results_folded_into_last_user_turn(self):
         from app.services.tools import with_tool_results

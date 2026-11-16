@@ -238,6 +238,8 @@ class ModelRouter:
                         self._bill(messages, content, usage)
                         return content
                     last_error_msg = "Empty content in response"
+                    log.warning(f"Provider {prov} returned empty content (finish_reason={choices[0].get('finish_reason')}); "
+                                "a reasoning model may have used its whole max_tokens budget thinking")
             except RateLimitError as e:
                 last_error_msg = str(e)
                 log.warning(f"Provider {prov} rate limited: {e}")
@@ -363,7 +365,7 @@ class ModelRouter:
         )
         self.db.commit()
 
-    async def embed(self, text: str, *, provider: str = "openai", model: str = "text-embedding-3-small") -> list[float]:
+    async def embed(self, text: str, *, provider: str = "openrouter", model: str = "qwen/qwen3-embedding-8b") -> list[float]:
         """Generate an embedding for the given text using OpenAI-compatible embeddings API.
 
         Falls back to None if no suitable provider key is available.

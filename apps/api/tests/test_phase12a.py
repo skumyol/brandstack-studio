@@ -6,7 +6,7 @@ from app.models import User, Project, OutputDocument, SourceMaterial
 class TestToolDefinitions:
     def test_tool_definitions_valid(self):
         from app.services.tools import TOOL_DEFINITIONS, TOOL_NAMES
-        assert len(TOOL_DEFINITIONS) == 4
+        assert len(TOOL_DEFINITIONS) == 6
         for td in TOOL_DEFINITIONS:
             assert td["type"] == "function"
             assert td["function"]["name"] in TOOL_NAMES
@@ -16,6 +16,8 @@ class TestToolDefinitions:
         assert "cross_project_search" in TOOL_NAMES
         assert "file_read" in TOOL_NAMES
         assert "vision_analyze" in TOOL_NAMES
+        assert "search_project" in TOOL_NAMES
+        assert "request_research" in TOOL_NAMES
 
     def test_max_iterations(self):
         from app.services.tools import MAX_TOOL_ITERATIONS

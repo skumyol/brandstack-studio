@@ -31,6 +31,17 @@ class Settings(BaseSettings):
     # model (deepseek-v4-pro) is text-only, so images go to a Qwen multimodal model.
     openrouter_vision_model: str = "qwen/qwen3.8-flash"
 
+    # Background jobs (DB-backed queue; see app/services/jobs.py)
+    jobs_worker_enabled: bool = True
+    jobs_poll_sec: float = 1.0
+    jobs_max_per_project_hour: int = 120
+
+    # Feature flags for the project-intelligence rollout. Defaults keep the
+    # existing studio; roles still have their own off/shadow/apply modes.
+    feature_chat_first_workspace: bool = False
+    feature_artifacts: bool = True
+    feature_research: bool = True
+
     # File uploads
     upload_dir: str = "./uploads"
     upload_max_size: int = 10 * 1024 * 1024  # 10MB

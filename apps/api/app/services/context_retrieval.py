@@ -315,9 +315,26 @@ def retrieve_project_context(
             else:
                 source_sections.append(f"## {s.title} ({s.source_type})\n{s.content[:2000]}")
         sources_text = "\n\n".join(source_sections)
+        try:
+            from app.services.source_pipeline import source_status
+            pending = [x.title for x in sources if source_status(db, x.id)["state"] in {"processing", "pending"}
+                       and x.source_type in {"pdf", "image"}]
+            if pending:
+                sources_text += ("\n\nNOTE: still being processed (OCR/analysis not finished), so the content above may be "
+                                 "incomplete - tell the user if they ask about these: " + ", ".join(pending))
+        except Exception as e:  # noqa: BLE001
+            log.warning(f"Source status unavailable: {e}")
+
+    knowledge_text = ""
+    try:
+        from app.services.knowledge import context_block
+        knowledge_text = context_block(db, project.id)
+    except Exception as e:  # knowledge must never break chat
+        log.warning(f"Knowledge context unavailable: {e}")
 
     return {
         "brief": brief_text,
+        "knowledge": knowledge_text,
         "chat_history": chat_history,
         "outputs": outputs_text,
         "brainstorm_context": brainstorm_text,
@@ -402,6 +419,15 @@ async def search_cross_project(
     return results[:limit]
 
 
+KNOWLEDGE_GUIDANCE = (
+    "Authoritative state of the project, most reliable first. CONFIRMED and DECISION items are settled: do not "
+    "re-ask them and do not contradict them. STATED items are the user's own words; INFERRED / SOURCE items are "
+    "provisional, so say so when you rely on them. Items under OPEN are unconfirmed proposals or conflicts: raise "
+    "them with the user in the conversation (briefly, when relevant) instead of assuming either side. If the user "
+    "changes direction, acknowledge it as a revision of the earlier position."
+)
+
+
 def context_to_prompt_sections(ctx: dict, token_budget: int = 24000) -> str:
     """
     Convert retrieved context dict into a single text block
@@ -412,6 +438,7 @@ def context_to_prompt_sections(ctx: dict, token_budget: int = 24000) -> str:
     Drops lowest-priority sections first when budget is tight.
     """
     sections = [
+        ("knowledge",          f"## Project Knowledge\n{KNOWLEDGE_GUIDANCE}\n{ctx.get('knowledge', '')}"),
         ("brief",              f"## Project Brief\n{ctx['brief']}"),
         ("outputs",            f"## Saved Outputs (organized by workflow step)\n{ctx['outputs']}"),
         ("brainstorm_context", f"## Brainstorm Context\n{ctx['brainstorm_context']}"),
@@ -437,7 +464,7 @@ def context_to_prompt_sections(ctx: dict, token_budget: int = 24000) -> str:
     log.info(f"Context over budget: {total_tokens} > {token_budget}, truncating low-priority sections")
 
     # Keep brief + outputs no matter what; truncate others
-    must_keep = {"brief", "outputs"}
+    must_keep = {"knowledge", "brief", "outputs"}
     kept = []
     remaining_budget = token_budget
 

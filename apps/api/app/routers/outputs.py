@@ -10,6 +10,7 @@ from app.models import ApprovalRecord, Critique, OutputDocument, OutputVersion, 
 from app.routers.projects import ensure_owner, ensure_editor
 from app.schemas import ApprovalAction, ApprovalRecordOut, AskAIRequest, AskAIOut, CritiqueOut, CritiqueRequest, OutputCreate, OutputOut, OutputStatusUpdate, OutputUpdate, OutputVersionOut
 from app.services.model_router import ModelRouter
+from app.services.agent_prompts import apply_role_instructions
 from app.services.prompts import build_critique_prompt, parse_critique_scores, validate_critique_scores
 from app.services.workflow import complete_step
 from app.services.event_bus import subscribe, unsubscribe, publish
@@ -139,6 +140,7 @@ async def critique_output(output_id: int, payload: CritiqueRequest = CritiqueReq
     row = ensure_output_editor(output_id, db, user)
     context = row.project.brief.content_markdown if row.project.brief else row.project.name
     messages = build_critique_prompt(row.content_markdown, context, mode=payload.mode)
+    messages = apply_role_instructions(db, user, "strategy_critic", messages)
 
     provider = payload.provider
     model = payload.model

@@ -24,6 +24,17 @@ def disable_rate_limiting():
 
 
 @pytest.fixture(scope="function", autouse=True)
+def restore_job_handlers():
+    """Tests register stub job handlers; never let them leak into other tests."""
+    import app.services.memory_curator, app.services.source_pipeline, app.services.research, app.services.artifacts, app.services.critic  # noqa: F401
+    from app.services import jobs
+    saved = dict(jobs.HANDLERS)
+    yield
+    jobs.HANDLERS.clear()
+    jobs.HANDLERS.update(saved)
+
+
+@pytest.fixture(scope="function", autouse=True)
 def reset_hermes_semaphore():
     """Reset the module-level Hermes semaphore between tests."""
     from app.services.hermes_bridge import reset_semaphore
@@ -88,7 +99,10 @@ def db_session():
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     session = Session()
+    from app.services import jobs as jobs_module
+    jobs_module.SessionFactory = lambda: session
     yield session
+    jobs_module.SessionFactory = None
     session.close()
     Base.metadata.drop_all(bind=engine)
 
@@ -133,4 +147,5 @@ def pytest_collection_modifyitems(items):
     for item in items:
         is_integration = any(m.name == "integration" for m in item.iter_markers(name="integration"))
         timeout_sec = 300 if is_integration else 30
-        item.add_marker(pytest.mark.timeout(timeout_sec))
+        if item.get_closest_marker("timeout") is None:  # an explicit per-test timeout (e.g. the live pilot) wins
+            item.add_marker(pytest.mark.timeout(timeout_sec))

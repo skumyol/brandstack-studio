@@ -35,8 +35,9 @@ from app.services.prompts import (
     validate_critique_scores,
 )
 from app.services.prompt_overrides import get_active_step_override
+from app.services.agent_prompts import apply_role_instructions
 from app.services.workflow import workflow_step_label
-from app.services.tools import TOOL_DEFINITIONS, execute_tool, MAX_TOOL_ITERATIONS, wants_tools, with_tool_results
+from app.services.tools import gather_tool_evidence
 from app.services.hermes_bridge import HermesBridge, HermesDisabledError, HermesError
 from app.core.config import get_settings
 
@@ -102,9 +103,33 @@ async def save_user_message_node(state: dict) -> dict:
                     title += "..."
                 thread.title = title
         db.commit()
+        _enqueue_curation(db, state)
         return {}
     finally:
         db.close()
+
+
+def _enqueue_curation(db, state: dict) -> None:
+    """Queue Memory Curator work for material user messages. Never blocks or fails the chat."""
+    try:
+        from app.services import jobs as jobs_svc
+        from app.services import memory_curator
+        from app.services.agent_roles import get_role_config
+        if state.get("agent") == "brainstorm" or not memory_curator.is_material(state["user_message"]):
+            return
+        user = db.query(User).filter(User.id == state["user_id"]).first()
+        if not user or get_role_config(db, user, "memory_curator").mode == "off":
+            return
+        last = db.query(ChatMessage).filter(
+            ChatMessage.project_id == state["project_id"], ChatMessage.role == "user",
+        ).order_by(ChatMessage.id.desc()).first()
+        jobs_svc.enqueue(
+            db, state["project_id"], "memory.curate",
+            {"message": state["user_message"], "message_id": last.id if last else None},
+            user_id=state["user_id"], key=f"curate:{last.id}" if last else None,
+        )
+    except Exception as e:  # noqa: BLE001
+        log.warning(f"Could not queue memory curation: {e}")
 
 
 def _reasoning_progress(writer, interval: float = 1.5):
@@ -165,6 +190,7 @@ async def chat_node(state: dict) -> dict:
             step_label=workflow_step_label(project, state["workflow_step"]),
             chat_history=chat_history,
         )
+        messages = apply_role_instructions(db, user, "conversation_agent", messages)
 
         # Resolve provider/model (supports "auto" routing)
         available_providers = list(ModelRouter(db, user)._get_all_keys().keys())
@@ -173,39 +199,22 @@ async def chat_node(state: dict) -> dict:
             state["provider"], state["model"], state["workflow_step"], available_providers,
             agent=state["agent"], turn=turn,
         )
+        from app.services.agent_roles import conversation_override
+        override = conversation_override(db, user, state["provider"], state["model"], available_providers) \
+            if state["agent"] != "hermes" else None
+        if override:
+            resolved_provider, resolved_model = override
         writer({"type": "metadata", "provider": resolved_provider, "model": resolved_model, "agent": state["agent"]})
 
         router = ModelRouter(db, user)
         temp = get_temperature(state["workflow_step"])
         on_reasoning = _reasoning_progress(writer)
 
-        # ─── Optional research round (non-streaming) ────────────────
-        # A tool-enabled completion cannot stream, so a full deliverable
-        # written through it arrives in one block after minutes. Tools are
-        # only offered when the message asks for research or a lookup, and
-        # the final answer always streams.
-        tool_results_log = []
-        stream_messages = messages
-
-        supports_tools = resolved_provider in ("openai", "openrouter", "deepseek", "qwen")
-        if supports_tools and wants_tools(state["user_message"]):
-            writer({"type": "status", "message": "Researching…"})
-            result = await router.complete_with_tools(
-                resolved_provider, resolved_model, messages, TOOL_DEFINITIONS, temperature=temp,
-                usage={"project_id": state["project_id"], "agent": state["agent"], "workflow_step": state["workflow_step"]},
-            )
-            for tc in result["tool_calls"][:MAX_TOOL_ITERATIONS]:
-                writer({"type": "tool_call", "tool": tc["name"], "args": tc["arguments"]})
-                log.info(f"Tool call: {tc['name']}({tc['arguments']})")
-                tool_result = await execute_tool(
-                    tc["name"], tc["arguments"],
-                    db=db, user=user, project_id=state["project_id"],
-                    model_router=router, provider=resolved_provider, model=resolved_model,
-                )
-                writer({"type": "tool_result", "tool": tc["name"], "result": tool_result[:500]})
-                tool_results_log.append({"tool": tc["name"], "args": tc["arguments"], "result": tool_result})
-            if tool_results_log:
-                stream_messages = with_tool_results(messages, tool_results_log)
+        # Tool-only planning stays separate from the streamed deliverable.
+        stream_messages, tool_results_log, tool_rounds = await gather_tool_evidence(
+            messages, db=db, user=user, project_id=project.id, router=router,
+            provider=resolved_provider, model=resolved_model, workflow_step=state["workflow_step"], emit=writer,
+        )
 
         # ─── Stream the final response ──────────────────────────────
         full_response = []
@@ -231,7 +240,7 @@ async def chat_node(state: dict) -> dict:
         # Record usage
         try:
             router.record_llm_usage(
-                resolved_provider, resolved_model, messages, complete_text,
+                resolved_provider, resolved_model, stream_messages, complete_text,
                 project_id=state["project_id"],
                 agent=state["agent"],
                 workflow_step=state["workflow_step"],
@@ -261,7 +270,7 @@ async def chat_node(state: dict) -> dict:
         return {
             "response": complete_text,
             "tool_results": tool_results_log if tool_results_log else None,
-            "tool_iterations": 1 if tool_results_log else 0,
+            "tool_iterations": tool_rounds,
         }
     except Exception as e:
         log.error(f"Chat node error: {e}")
@@ -290,6 +299,12 @@ async def intake_post_node(state: dict) -> dict:
             db, user, state["project_id"],
             resolved_provider, resolved_model,
         )
+        if updated:
+            # Keep canonical knowledge in step with brief fields the legacy extractor filled.
+            from app.services.knowledge import backfill_from_brief
+            project = db.query(Project).filter(Project.id == state["project_id"]).first()
+            if project:
+                backfill_from_brief(db, project)
         return {"brief_updated": updated}
     except Exception as e:
         log.warning(f"Intake post-processing failed: {e}")
@@ -423,6 +438,7 @@ async def critique_node(state: dict) -> dict:
         writer({"type": "status", "message": "Reviewing the draft against the quality bar…"})
         context = project.brief.content_markdown if project.brief else project.name
         messages = build_automatic_critique_prompt(response, context)
+        messages = apply_role_instructions(db, user, "strategy_critic", messages)
 
         available_providers = list(ModelRouter(db, user)._get_all_keys().keys())
         # Automatic self-critique is a scoring pass: use the fast tier so the
@@ -517,6 +533,7 @@ async def regenerate_node(state: dict) -> dict:
             step_label=workflow_step_label(project, state["workflow_step"]),
             chat_history=chat_history,
         )
+        original_messages = apply_role_instructions(db, user, "conversation_agent", original_messages)
 
         # Append critique feedback to the last user message
         critique_feedback = (
@@ -625,6 +642,7 @@ async def brainstorm_node(state: dict) -> dict:
         messages = build_brainstorm_prompt(
             project.name, project.project_type, state["user_message"], brainstorm_history
         )
+        messages = apply_role_instructions(db, user, "conversation_agent", messages)
 
         available_providers = list(ModelRouter(db, user)._get_all_keys().keys())
         resolved_provider, resolved_model = resolve_model(
@@ -717,6 +735,7 @@ async def multimodal_node(state: dict) -> dict:
             step_label=workflow_step_label(project, state["workflow_step"]),
             chat_history=chat_history,
         )
+        messages = apply_role_instructions(db, user, "conversation_agent", messages)
 
         available_providers = list(ModelRouter(db, user)._get_all_keys().keys())
         resolved_provider, resolved_model = resolve_model(
@@ -835,6 +854,7 @@ async def hermes_node(state: dict) -> dict:
             step_label=workflow_step_label(project, state["workflow_step"]),
             chat_history=chat_history,
         )
+        messages = apply_role_instructions(db, user, "conversation_agent", messages)
 
         prompt_parts = []
         for msg in messages:

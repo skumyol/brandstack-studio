@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, inspect as sa_inspect
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, inspect as sa_inspect, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base, engine
 
@@ -389,4 +389,218 @@ class DocumentChunk(Base):
     content: Mapped[str] = mapped_column(Text, default="")
     content_hash: Mapped[str] = mapped_column(String(64), default="")
     embedding: Mapped[str] = mapped_column(Text, default="")  # JSON array of floats
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+# ── Project intelligence (BrandStack 2.0) ─────────────────────────────────────
+# These tables are created by Alembic migrations, not by the legacy inline
+# bootstrap in main.py. See app/db/migrations.py.
+
+class KnowledgeRecord(Base):
+    """One piece of project knowledge with provenance, status and revision links.
+
+    Records are never deleted when the project changes direction: a revised
+    value supersedes the old one and the old record stays recoverable.
+    """
+    __tablename__ = "knowledge_records"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    subject: Mapped[str] = mapped_column(String(128), index=True)  # brief field key or topic, e.g. "positioning"
+    content: Mapped[str] = mapped_column(Text, default="")
+    # fact | constraint | hypothesis | proposal | decision | preference
+    category: Mapped[str] = mapped_column(String(32), default="fact")
+    # user_message | document | research | agent_inference | manual | brief_import
+    source_type: Mapped[str] = mapped_column(String(32), default="manual")
+    source_ref: Mapped[str] = mapped_column(Text, default="{}")  # JSON: message id, source id + page, URL, ...
+    # proposed | accepted | rejected | superseded
+    status: Mapped[str] = mapped_column(String(16), default="proposed", index=True)
+    # user_confirmed | user_stated | source_supported | inferred
+    authority: Mapped[str] = mapped_column(String(24), default="inferred")
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    supersedes_id: Mapped[int] = mapped_column(ForeignKey("knowledge_records.id"), nullable=True, index=True)
+    conflicts_with_id: Mapped[int] = mapped_column(ForeignKey("knowledge_records.id"), nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="")  # why this was revised / rejected
+    created_by: Mapped[str] = mapped_column(String(64), default="user")  # user | memory_curator | source_analyst | ...
+    revision: Mapped[int] = mapped_column(Integer, default=0)  # project revision at creation
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class ProjectRevision(Base):
+    """Monotonic per-project revision counter. Workers read a revision, return
+    proposals against it, and the commit is refused if the project moved on."""
+    __tablename__ = "project_revisions"
+    __table_args__ = (UniqueConstraint("project_id", "revision", name="uq_project_revision"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    actor: Mapped[str] = mapped_column(String(64), default="user")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class AgentRoleSetting(Base):
+    """Per-user model/provider choice for each agent role (admin panel)."""
+    __tablename__ = "agent_role_settings"
+    __table_args__ = (UniqueConstraint("user_id", "role", name="uq_agent_role_user"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    role: Mapped[str] = mapped_column(String(48))
+    provider: Mapped[str] = mapped_column(String(32), default="auto")
+    model: Mapped[str] = mapped_column(String(128), default="auto")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # off | shadow | apply  (workers that mutate project state)
+    mode: Mapped[str] = mapped_column(String(16), default="shadow")
+    options_json: Mapped[str] = mapped_column(Text, default="{}")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Job(Base):
+    """Durable background job. The table is the queue: it survives restarts and
+    is retried with backoff. Move to Postgres + SKIP LOCKED/pgmq later."""
+    __tablename__ = "jobs"
+    # One running job per project, enforced by the DB so parallel workers or
+    # replicas cannot both claim a project's queued work.
+    __table_args__ = (Index("uq_jobs_one_running_per_project", "project_id", unique=True,
+                            sqlite_where=text("status = 'running'"),
+                            postgresql_where=text("status = 'running'")),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(64), index=True)
+    payload: Mapped[str] = mapped_column(Text, default="{}")
+    idempotency_key: Mapped[str] = mapped_column(String(190), unique=True, nullable=True)
+    # queued | running | succeeded | failed | dead | cancelled | superseded
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    run_after: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    locked_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+    base_revision: Mapped[int] = mapped_column(Integer, default=0)
+    timeout_sec: Mapped[int] = mapped_column(Integer, default=120)
+    result: Mapped[str] = mapped_column(Text, default="{}")
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class ProjectEvent(Base):
+    """Replayable event log. Clients reconnect with `after=<last id>` to catch up."""
+    __tablename__ = "project_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    type: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SearchChunk(Base):
+    """Unified retrieval index across four collections:
+    knowledge | source | conversation | artifact. Embedding identity is stored
+    per row so vectors from different models are never compared."""
+    __tablename__ = "search_chunks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    collection: Mapped[str] = mapped_column(String(16), index=True)
+    ref_type: Mapped[str] = mapped_column(String(32), default="")  # knowledge_record | source | chat_message | output
+    ref_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="text")  # text | ocr | visual | table | summary
+    page: Mapped[int] = mapped_column(Integer, nullable=True)
+    locator: Mapped[str] = mapped_column(Text, default="{}")  # JSON: heading, bbox, url, ...
+    content: Mapped[str] = mapped_column(Text, default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    authority: Mapped[str] = mapped_column(String(24), default="inferred")
+    embedding: Mapped[str] = mapped_column(Text, default="")  # JSON floats ("" = not embedded yet)
+    embed_model: Mapped[str] = mapped_column(String(128), default="")
+    embed_dim: Mapped[int] = mapped_column(Integer, default=0)
+    index_version: Mapped[str] = mapped_column(String(32), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class SourcePage(Base):
+    """Per-page processing state so failed pages are retried without redoing the document."""
+    __tablename__ = "source_pages"
+    __table_args__ = (UniqueConstraint("source_id", "page", name="uq_source_page"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("source_materials.id"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    page: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | done | failed
+    method: Mapped[str] = mapped_column(String(16), default="")  # native | vision
+    error: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class ResearchNote(Base):
+    """A source-linked research result. Findings are evidence, never confirmed strategy."""
+    __tablename__ = "research_notes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running | done | failed
+    summary: Mapped[str] = mapped_column(Text, default="")
+    findings_json: Mapped[str] = mapped_column(Text, default="[]")  # [{claim, source_ids, confidence}]
+    sources_json: Mapped[str] = mapped_column(Text, default="[]")  # [{id,url,title,snippet,evidence_type,retrieved_at}]
+    contradictions_json: Mapped[str] = mapped_column(Text, default="[]")
+    gaps_json: Mapped[str] = mapped_column(Text, default="[]")
+    implications_json: Mapped[str] = mapped_column(Text, default="[]")
+    unsupported_json: Mapped[str] = mapped_column(Text, default="[]")  # observations with no valid citation
+    spec_json: Mapped[str] = mapped_column(Text, default="{}")  # the typed delegation that produced it
+    researched_on: Mapped[str] = mapped_column(String(10), default="")  # ISO date of the research
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Artifact(Base):
+    """An editable, versioned strategic deliverable (positioning, narrative, ...)."""
+    __tablename__ = "artifacts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(48), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    # exploring | drafting | internal_review | user_review | approved | superseded
+    status: Mapped[str] = mapped_column(String(24), default="exploring", index=True)
+    direction_group: Mapped[str] = mapped_column(String(64), default="")  # competing directions share a group
+    current_version: Mapped[int] = mapped_column(Integer, default=1)
+    stale: Mapped[bool] = mapped_column(Boolean, default=False)
+    stale_reason: Mapped[str] = mapped_column(Text, default="")
+    decision_reason: Mapped[str] = mapped_column(Text, default="")  # why approved / why set aside
+    supersedes_id: Mapped[int] = mapped_column(ForeignKey("artifacts.id"), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="user")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class ArtifactVersion(Base):
+    __tablename__ = "artifact_versions"
+    __table_args__ = (UniqueConstraint("artifact_id", "version", name="uq_artifact_version"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    artifact_id: Mapped[int] = mapped_column(ForeignKey("artifacts.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    # JSON list: [{id, title, body, status: "draft"|"accepted"}]
+    sections_json: Mapped[str] = mapped_column(Text, default="[]")
+    basis_json: Mapped[str] = mapped_column(Text, default="{}")  # {revision, subjects[], knowledge_ids[], research_note_ids[]}
+    author: Mapped[str] = mapped_column(String(64), default="user")
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class ArtifactDependency(Base):
+    """An artifact depends on another artifact or on a knowledge subject."""
+    __tablename__ = "artifact_dependencies"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    artifact_id: Mapped[int] = mapped_column(ForeignKey("artifacts.id"), index=True)
+    depends_on_artifact_id: Mapped[int] = mapped_column(ForeignKey("artifacts.id"), nullable=True, index=True)
+    depends_on_subject: Mapped[str] = mapped_column(String(128), default="", index=True)
+
+
+class ArtifactCritique(Base):
+    __tablename__ = "artifact_critiques"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    artifact_id: Mapped[int] = mapped_column(ForeignKey("artifacts.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    verdict: Mapped[str] = mapped_column(String(16), default="revise")  # pass | revise | block
+    issues_json: Mapped[str] = mapped_column(Text, default="[]")  # [{severity, dimension, rationale, suggestion, stance, note, source}]
+    missing_evidence_json: Mapped[str] = mapped_column(Text, default="[]")
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | addressed | defended | dismissed
+    surfaced: Mapped[bool] = mapped_column(Boolean, default=False)  # shown to the user?
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

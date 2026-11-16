@@ -124,6 +124,9 @@ async def upload_source_material(
     db.refresh(row)
     if extracted_text and not extracted_text.startswith("["):
         _chunk_source_material(db, row.id, project_id, extracted_text)
+    # Staged ingestion (OCR/vision, fragments, embeddings, knowledge proposals) runs as a durable job.
+    from app.services.source_pipeline import queue_processing
+    queue_processing(db, row, user.id)
     return row
 
 
@@ -217,8 +220,34 @@ def delete_source_material(material_id: int, db: Session = Depends(get_db), user
     # Delete file from disk if it exists
     if row.file_path:
         delete_file(row.file_path)
+    from app.models import SourcePage
+    from app.services.retrieval import delete_chunks
+    delete_chunks(db, row.project_id, "source", row.id)
+    db.query(SourcePage).filter(SourcePage.source_id == row.id).delete()
     db.delete(row); db.commit()
     return {"ok": True}
+
+
+@router.get("/projects/{project_id}/sources/{source_id}/status")
+def source_processing_status(project_id: int, source_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.deps import ensure_project_access
+    from app.services.source_pipeline import source_status
+    ensure_project_access(project_id, db, user)
+    if not db.query(SourceMaterial).filter(SourceMaterial.id == source_id, SourceMaterial.project_id == project_id).first():
+        raise HTTPException(status_code=404, detail="Source material not found")
+    return source_status(db, source_id)
+
+
+@router.post("/projects/{project_id}/sources/{source_id}/reprocess")
+def reprocess_source(project_id: int, source_id: int, payload: dict | None = None, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.services.source_pipeline import queue_processing
+    ensure_editor(project_id, db, user)
+    row = db.query(SourceMaterial).filter(SourceMaterial.id == source_id, SourceMaterial.project_id == project_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Source material not found")
+    pages = [int(p) for p in (payload or {}).get("pages", []) if str(p).isdigit()] or None
+    job = queue_processing(db, row, user.id, pages=pages)
+    return {"job_id": job.id if job else None}
 
 
 @router.get("/projects/{project_id}/feedback", response_model=list[FeedbackItemOut])

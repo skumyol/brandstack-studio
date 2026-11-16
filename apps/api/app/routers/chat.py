@@ -6,6 +6,8 @@ from app.models import ChatMessage, ChatThread, OutputDocument, User
 from app.routers.projects import ensure_owner, ensure_editor
 from app.schemas import ChatMessageOut, ChatRequest, ChatResponse, ChatThreadCreate, ChatThreadOut
 from app.services.model_router import ModelRouter
+from app.services.agent_prompts import apply_role_instructions
+from app.services.tools import gather_tool_evidence
 from app.services.model_routing import classify_turn, resolve_model
 from app.services.prompts import build_chat_prompt, get_temperature
 from app.services.prompt_overrides import get_active_step_override
@@ -129,11 +131,20 @@ async def chat(project_id: int, payload: ChatRequest, db: Session = Depends(get_
     db.commit()
 
     messages = build_chat_prompt(project.name, project.project_type, brief, payload.agent, payload.workflow_step, payload.message, full_context=full_context, chat_history=ctx["chat_history"], step_override=get_active_step_override(db, user.id, payload.workflow_step), step_label=workflow_step_label(project, payload.workflow_step))
+    messages = apply_role_instructions(db, user, "conversation_agent", messages)
     temp = get_temperature(payload.workflow_step)
     router = ModelRouter(db, user)
     provider, model = resolve_model(
         payload.provider, payload.model, payload.workflow_step, list(router._get_all_keys()),
         agent=payload.agent, turn=classify_turn(payload.message, has_history=bool(ctx["chat_history"])),
+    )
+    from app.services.agent_roles import conversation_override
+    override = conversation_override(db, user, payload.provider, payload.model, list(router._get_all_keys()))
+    if override:
+        provider, model = override
+    messages, _, _ = await gather_tool_evidence(
+        messages, db=db, user=user, project_id=project.id, router=router,
+        provider=provider, model=model, workflow_step=payload.workflow_step,
     )
     # complete() bills the provider that actually answered.
     response = await router.complete(
