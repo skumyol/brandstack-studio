@@ -151,7 +151,7 @@ export function WorkflowSidebar({ steps, activeStep, setActiveStep, onOpenWorksp
 
   return <>
     <aside className="workflow-sidebar flex h-full min-h-0 flex-col overflow-hidden border-r border-line bg-paper" aria-label="Project workflow">
-      <div className={`relative flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 ${onOpenWorkspace ? "pr-12" : ""}`}>
+      <div className={`relative flex h-12 shrink-0 items-center gap-1.5 border-b border-line px-3 ${onOpenWorkspace ? "pr-14" : ""}`}>
         <span className="text-sm font-semibold">Workflow</span>
         <span className="mr-auto text-xs tabular-nums text-muted" title={`${completed} of ${steps.length} steps done`}><span className="font-semibold text-ink">{completed}</span>/{steps.length}<span className="sr-only"> steps done</span></span>
         <button className="flex min-h-8 shrink-0 items-center gap-1 rounded px-1 text-xs text-muted hover:bg-stonepanel hover:text-ink" disabled={saving || busy} onClick={event => openEditor(event.currentTarget, true)}><Plus size={13}/>Add step</button>

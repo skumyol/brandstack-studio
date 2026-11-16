@@ -38,8 +38,7 @@ export default function LoginPage() {
   return (
     <AuthShell>
       <form onSubmit={submit} className="w-full" aria-busy={submitting}>
-        <Link href="/" className="label mb-4 block">BrandStack Studio</Link>
-        <h1 className="display-title mb-3 mt-10 text-5xl">Log in</h1>
+        <h1 className="editorial-heading mb-3">Log in</h1>
         <p className="mb-8 text-sm leading-6 text-muted">Use your studio email and password.</p>
         <fieldset disabled={submitting} className="space-y-4">
           <div><label htmlFor="auth-email" className="label">Email</label><input id="auth-email" name="email" type="email" required autoComplete="username" className="input mt-2" value={email} onChange={e => setEmail(e.target.value)} /></div>

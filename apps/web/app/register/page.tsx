@@ -39,8 +39,7 @@ export default function RegisterPage() {
   return (
     <AuthShell>
       <form onSubmit={submit} className="w-full" aria-busy={submitting}>
-        <Link href="/" className="label mb-4 block">BrandStack Studio</Link>
-        <h1 className="display-title mb-3 mt-10 text-5xl">Create account</h1>
+        <h1 className="editorial-heading mb-3">Create account</h1>
         <p className="mb-8 text-sm leading-6 text-muted">Create an account to start your first project.</p>
         <fieldset disabled={submitting} className="space-y-4">
           <div><label htmlFor="auth-name" className="label">Name</label><input id="auth-name" name="name" autoComplete="name" className="input mt-2" value={name} onChange={e => setName(e.target.value)} /></div>

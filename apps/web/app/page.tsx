@@ -1,19 +1,48 @@
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Check, Layers2 } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { BrandWordmark } from "@/components/BrandWordmark";
+import { PublicHeader } from "@/components/PublicHeader";
+
+const process = [
+  { number: "01", title: "Begin with the brief.", text: "Bring the place, people, and ambition into focus. Keep client references, research, and decisions together." },
+  { number: "02", title: "Find a point of view.", text: "Work through positioning, story, naming, and identity with AI agents. Compare routes and decide what to keep." },
+  { number: "03", title: "Make it ready to share.", text: "Save the strongest work, invite client feedback, and export your strategy as PDF, PowerPoint, Word, or InDesign." },
+];
+
 export default function Home() {
-  return <main className="min-h-dvh">
-    <header className="border-b border-line"><nav aria-label="Studio entry" className="mx-auto flex max-w-[1360px] items-center justify-between gap-4 px-5 py-5 sm:px-10"><Link href="/" aria-label="BrandStack Studio" className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center text-brand"><Layers2 size={22} strokeWidth={1.5} /></span><span className="wordmark">BrandStack<span className="ml-2 hidden font-sans text-xs tracking-normal text-muted sm:inline">Studio</span></span></Link><Link href="/login" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium hover:underline">Log in<ArrowUpRight size={16} aria-hidden="true" /></Link></nav></header>
-    <div className="mx-auto max-w-[1360px] px-5 py-12 sm:px-10 lg:py-20">
-      <section className="grid items-center gap-12 lg:grid-cols-[1.1fr_1fr] lg:gap-16">
-        <div><p className="label mb-7">Brand strategy workspace</p><h1 className="display-title max-w-2xl text-4xl sm:text-5xl xl:text-[56px]">Run brand strategy<br className="hidden sm:block"/> from brief<br className="hidden sm:block"/> to handover.</h1><p className="mt-7 max-w-lg text-base leading-7 text-muted sm:text-lg sm:leading-8">Write the brief, then work through positioning, story, naming, and identity one step at a time. AI agents draft each step from your brief and saved outputs. You decide what to keep.</p><div className="mt-8 flex flex-wrap gap-3"><Link className="studio-button" href="/login">Log in<ArrowRight size={16} aria-hidden="true"/></Link><Link className="studio-button-secondary" href="/register">Create studio account</Link></div><p className="mt-6 text-xs text-muted">For hotel, retail, and place branding.</p></div>
-        <div className="brand-field p-6 text-ink sm:p-9">
-          <div className="flex items-center justify-between gap-3 border-b border-ink/30 pb-5"><span className="text-xs">Example project</span><Layers2 size={20} strokeWidth={1.25} aria-hidden="true"/></div>
-          <p className="mt-8 text-xs">Morrow House / Hotel branding</p><h2 className="display-title mt-4 text-3xl sm:text-4xl">A neighbourhood,<br/><em>considered.</em></h2><p className="mt-5 max-w-sm text-sm leading-6">A contemporary house for curious travellers. Local knowledge, small discoveries, and a welcome that feels personal.</p>
-          <ol className="mt-8 border-t border-ink/30">{[{title:'Brief',detail:'Site, guests, operator, and the gap in the market.'},{title:'Positioning',detail:'Several routes, one chosen with the client.'},{title:'Client deck',detail:'Exported to PowerPoint, Word, or InDesign.'}].map((item,index)=><li key={item.title} className="flex items-start gap-4 border-b border-ink/30 py-5"><span className="pt-1 text-xs">{String(index+1).padStart(2,'0')}</span><div className="flex-1"><h3 className="text-sm font-medium">{item.title}</h3><p className="mt-1 text-xs leading-5">{item.detail}</p></div><Check size={16} className="mt-1 text-ink" aria-hidden="true"/></li>)}</ol>
+  return (
+    <main className="entry-page">
+      <PublicHeader solid />
+      <section id="studio" className="entry-hero editorial-container">
+        <p className="entry-hero-kicker">Brand strategy workspace</p>
+        <h1>Run brand strategy<br /><em>from brief to handover.</em></h1>
+        <div className="entry-hero-detail">
+          <p className="editorial-lead">Bring the brief, the thinking, and the decisions into one place. Develop a point of view, then shape it into work you can share.</p>
+          <div className="entry-actions">
+            <Link href="/register" className="studio-button">Create studio account <ArrowRight size={17} aria-hidden="true" /></Link>
+            <Link href="/login" className="editorial-link">Log in <ArrowRight size={17} aria-hidden="true" /></Link>
+          </div>
+        </div>
+        <p className="entry-project-index">For hotel, retail, and place branding.</p>
+      </section>
+      <section id="process" className="entry-process">
+        <div className="editorial-container">
+          <h2 className="editorial-section-title">The process</h2>
+          <ol className="entry-process-grid">{process.map(step => <li key={step.number}>
+            <span className="entry-step-number">{step.number}</span>
+            <h3 className="editorial-section-title">{step.title}</h3><p>{step.text}</p>
+          </li>)}</ol>
         </div>
       </section>
-      <section aria-labelledby="process-heading" className="mt-16 grid gap-7 border-y border-line py-8 sm:mt-20 lg:grid-cols-[1fr_2fr]"><div><p className="label">How it works</p><h2 id="process-heading" className="display-title mt-3 text-3xl">Every step of a project<br/>in one workspace.</h2></div><div className="grid gap-6 sm:grid-cols-2"><p className="text-sm leading-7 text-muted">The brief, uploaded references, chats, and logged decisions stay with the project. Each workflow step reads them, so later steps build on earlier ones.</p><p className="text-sm leading-7 text-muted">Save the drafts you want as versioned outputs. Run a red-team critique, send the client a review link, and export when the work is approved.</p></div></section>
-      <footer className="flex flex-wrap items-center justify-between gap-4 pt-7 text-xs text-muted"><span>BrandStack Studio</span><span>For brand strategists</span></footer>
-    </div>
-  </main>;
+      <section id="handover" className="entry-handover editorial-container">
+        <div><h2 className="editorial-section-title">From thinking to handover.</h2><p className="editorial-lead">Clear directions.<br />Considered decisions.<br />Work ready to leave the studio.</p></div>
+        <div className="entry-handover-copy">
+          <p>Each project holds its brief, sources, conversations, and saved outputs. Later steps build on what came before, with your judgment guiding the work.</p>
+          <p>Send a review link to your client, gather feedback, and keep a record of approvals. Download a PDF for reading or an editable file for the final presentation.</p>
+          <Link href="/register" className="editorial-link">Start your first project <ArrowRight size={17} aria-hidden="true" /></Link>
+        </div>
+      </section>
+      <footer className="entry-footer"><div className="editorial-container"><span>For hotel, retail, and place branding.</span><Link href="/" aria-label="BrandStack Studio"><BrandWordmark /></Link></div></footer>
+    </main>
+  );
 }
