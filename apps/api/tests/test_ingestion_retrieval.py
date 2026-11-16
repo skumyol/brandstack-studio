@@ -148,6 +148,78 @@ async def test_failed_page_retried_alone(client, auth_headers, db_session, monke
     assert st["failed_pages"] == []
 
 
+@pytest.mark.parametrize("settings", [{"enabled": False}, {"mode": "off"}])
+@pytest.mark.parametrize("image", [False, True])
+async def test_disabled_source_analyst_never_calls_vision(client, auth_headers, db_session, monkeypatch, settings, image):
+    from PIL import Image
+    from app.services.model_router import ModelRouter
+    pid = _pid(client, auth_headers)
+    config = {"provider": "auto", "model": "auto", "enabled": True, "mode": "apply", **settings}
+    save_role_config(db_session, _user(db_session), "source_analyst", **config)
+    calls = []
+
+    async def forbidden(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("Disabled Source Analyst called an external model")
+
+    monkeypatch.setattr(ModelRouter, "complete", forbidden)
+    if image:
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 40), "tan").save(buf, "PNG")
+        sid = _upload(client, auth_headers, pid, buf.getvalue(), "scan.png", "image/png")
+    else:
+        sid = _upload(client, auth_headers, pid, _pdf([""]))
+    await jobs.run_pending()
+    assert calls == []
+    assert sp.source_status(db_session, sid)["pending_pages"] == [1]
+
+
+async def test_partial_ocr_merges_recovered_page_into_legacy_content(client, auth_headers, db_session, monkeypatch):
+    calls = 0
+
+    async def vision(*args):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("Temporary page failure")
+        return {"text": "Initial page text" if calls == 1 else "Recovered page text", "visual": "Visual only"}
+
+    _fake_llm(monkeypatch)
+    monkeypatch.setattr(sp, "_vision", vision)
+    pid = _pid(client, auth_headers)
+    sid = _upload(client, auth_headers, pid, _pdf(["", ""]))
+    await jobs.run_pending()
+    assert client.post(f"/projects/{pid}/sources/{sid}/reprocess", json={"pages": [2]}, headers=auth_headers).status_code == 200
+    await jobs.run_pending()
+    db_session.expire_all()
+    assert sp.source_status(db_session, sid)["state"] == "ready"
+    content = db_session.get(SourceMaterial, sid).content
+    assert "Initial page text" in content and "Recovered page text" in content
+    assert content.index("Initial page text") < content.index("Recovered page text")
+    assert "Visual only" not in content
+
+
+async def test_current_artifact_sections_and_lifecycle_are_searchable(client, auth_headers, db_session):
+    from app.services import artifacts as A
+    pid, user = _pid(client, auth_headers), _user(db_session)
+    art = A.create_artifact(db_session, db_session.get(Project, pid), "positioning", "Harbour direction",
+                            [{"title": "Idea", "body": "Neighbourhood living room for Lisbon artists"}])
+    assert (await retrieval.reindex_project(db_session, user, pid))["artifact"] == 1
+    art.status = "approved"
+    db_session.commit()
+    await retrieval.reindex_project(db_session, user, pid)
+    result = (await retrieval.hybrid_search(db_session, user, pid, "Lisbon artists", collections=("artifact",)))[0]
+    assert result["ref_type"] == "artifact" and result["ref_id"] == art.id
+    assert result["locator"]["status"] == "approved"
+    assert result["locator"]["version"] == 1
+    assert result["authority"] == "user_confirmed"
+    A.edit_section(db_session, art, "s1", body="A refuge for visiting designers", actor="user", base_version=1)
+    await retrieval.reindex_project(db_session, user, pid)
+    chunks = db_session.query(SearchChunk).filter(SearchChunk.ref_type == "artifact", SearchChunk.ref_id == art.id).all()
+    assert all("Lisbon artists" not in c.content for c in chunks)
+    assert json.loads(chunks[0].locator)["version"] == 2
+
+
 async def test_image_upload_gets_text_and_visual_fragments(client, auth_headers, db_session, monkeypatch):
     from PIL import Image
     buf = io.BytesIO()

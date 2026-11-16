@@ -110,6 +110,40 @@ test('deliverable editing saves a single section against the current version', a
   await expect.poll(() => calls.find(c => c.method === 'PATCH')?.body).toEqual({ body: 'Social elegance for locals first.', base_version: 2 });
 });
 
+test('saving and reviewing a section preserves drafts in other sections', async ({ page }) => {
+  const art = { id: 3, kind: 'positioning', title: 'Draft preservation', status: 'drafting', version: 1,
+    stale: false, sections: [{ id: 's1', title: 'Idea', body: 'Original idea', status: 'draft' },
+      { id: 's2', title: 'Audience', body: 'Original audience', status: 'draft' }], critiques: [] };
+  await mock(page, { artifacts: [art] });
+  await page.route('**/api/projects/401/artifacts/3/sections/s1', async route => {
+    const body = route.request().postDataJSON();
+    art.sections[0].body = body.body;
+    art.version++;
+    await route.fulfill({ json: art });
+  });
+  await page.route('**/api/projects/401/artifacts/3/sections/s1/accept', async route => {
+    art.sections[0].status = 'accepted';
+    art.version++;
+    await route.fulfill({ json: art });
+  });
+  await page.goto('/projects/401?view=chat');
+  const panel = page.getByRole('complementary', { name: 'Project panel' });
+  await panel.getByRole('tab', { name: 'Deliverables' }).click();
+  await panel.getByRole('button', { name: 'Open Draft preservation' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Idea text').fill('Saved idea');
+  await dialog.getByLabel('Audience text').fill('Unsaved audience');
+  await dialog.getByRole('button', { name: 'Save section' }).first().click();
+  await expect(dialog.getByText(/version 2/)).toBeVisible();
+  await expect(dialog.getByLabel('Audience text')).toHaveValue('Unsaved audience');
+  await dialog.getByRole('button', { name: 'Accept section' }).first().click();
+  await expect(dialog.getByText(/version 3/)).toBeVisible();
+  await expect(dialog.getByLabel('Audience text')).toHaveValue('Unsaved audience');
+  await dialog.getByRole('button', { name: 'Ask for critique' }).click();
+  await expect(dialog.getByRole('button', { name: 'Ask for critique' })).toBeEnabled();
+  await expect(dialog.getByLabel('Audience text')).toHaveValue('Unsaved audience');
+});
+
 test('a stale deliverable is flagged for review, never silently rewritten', async ({ page }) => {
   const art = { id: 4, kind: 'narrative', title: 'Brand story', status: 'approved', direction_group: '', version: 1, stale: true, stale_reason: "'Territory A' was replaced by 'Territory B'", decision_reason: '', created_by: 'user', updated_at: '2026-11-15T10:00:00' };
   await mock(page, { artifacts: [art] });

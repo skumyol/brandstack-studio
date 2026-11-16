@@ -132,20 +132,21 @@ def claim_next(db: Session) -> Job | None:
         # Compare-and-swap: only the worker whose UPDATE finds status='queued' claims
         # the job. The partial unique index uq_jobs_one_running_per_project rejects a
         # second concurrent claim for the same project at commit.
-        claimed = db.execute(
-            update(Job).where(Job.id == job_id, Job.status == "queued")
-            .values(status="running", locked_at=now, updated_at=now, attempts=Job.attempts + 1)
-        ).rowcount
-        if claimed != 1:
-            db.rollback()
-            continue
         try:
+            claimed = db.execute(
+                update(Job).where(Job.id == job_id, Job.status == "queued")
+                .values(status="running", locked_at=now, updated_at=now, attempts=Job.attempts + 1)
+            ).rowcount
+            if claimed != 1:
+                db.rollback()
+                continue
             db.commit()
         except IntegrityError:  # another worker claimed a job for this project first
             db.rollback()
             busy.add(project_id)
             continue
         return db.get(Job, job_id)
+    db.commit()  # persist reclaimed dead jobs even when nothing can be claimed
     return None
 
 

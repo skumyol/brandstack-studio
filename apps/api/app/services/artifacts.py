@@ -16,6 +16,7 @@ import logging
 import re
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.models import (Artifact, ArtifactCritique, ArtifactDependency, ArtifactVersion, KnowledgeRecord,
@@ -139,11 +140,20 @@ def create_artifact(db: Session, project: Project, kind: str, title: str, sectio
     return art
 
 
-def _write_version(db: Session, art: Artifact, sections: list[dict], actor: str, note: str) -> ArtifactVersion:
-    prev = version_row(db, art)
-    art.current_version += 1
-    art.updated_at = _now()
-    row = ArtifactVersion(artifact_id=art.id, version=art.current_version, sections_json=json.dumps(sections),
+def _write_version(db: Session, art: Artifact, sections: list[dict], actor: str, note: str, *,
+                   base_version: int) -> ArtifactVersion:
+    prev = version_row(db, art, base_version)
+    # The version check and increment must be one write: a refresh alone leaves
+    # a window for a user edit to land before these captured sections are saved.
+    changed = db.execute(update(Artifact).where(Artifact.id == art.id, Artifact.current_version == base_version)
+                         .values(current_version=base_version + 1, updated_at=_now())
+                         .execution_options(synchronize_session=False)).rowcount
+    if changed != 1:
+        db.rollback()
+        db.refresh(art)
+        raise StaleArtifact(base_version, art.current_version)
+    db.refresh(art, ["current_version", "updated_at"])
+    row = ArtifactVersion(artifact_id=art.id, version=base_version + 1, sections_json=json.dumps(sections),
                           basis_json=prev.basis_json, author=actor, note=note, created_at=_now())
     db.add(row)
     return row
@@ -173,7 +183,7 @@ def edit_section(db: Session, art: Artifact, section_id: str, *, body: str | Non
         return version_row(db, art)
     if target["status"] == "accepted":
         target["status"] = "draft"  # user changed approved text: needs re-acceptance
-    row = _write_version(db, art, secs, actor, note or f"Edited section '{target['title']}'")
+    row = _write_version(db, art, secs, actor, note or f"Edited section '{target['title']}'", base_version=base_version)
     if art.status == "approved":
         art.status = "drafting"
     flagged = _cascade_stale(db, art, f"'{art.title}' was edited")
@@ -192,7 +202,8 @@ def accept_section(db: Session, art: Artifact, section_id: str, *, base_version:
     if not target:
         raise ArtifactError("unknown section")
     target["status"] = "accepted" if accepted else "draft"
-    row = _write_version(db, art, secs, USER, f"{'Accepted' if accepted else 'Reopened'} section '{target['title']}'")
+    row = _write_version(db, art, secs, USER, f"{'Accepted' if accepted else 'Reopened'} section '{target['title']}'",
+                         base_version=base_version)
     db.commit()
     return row
 

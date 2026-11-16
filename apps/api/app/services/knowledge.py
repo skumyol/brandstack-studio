@@ -51,12 +51,6 @@ def current_revision(db: Session, project_id: int) -> int:
     return row.revision if row else 0
 
 
-def _bump(db: Session, project_id: int, actor: str, summary: str) -> int:
-    rev = current_revision(db, project_id) + 1
-    db.add(ProjectRevision(project_id=project_id, revision=rev, actor=actor, summary=summary, created_at=_now()))
-    return rev
-
-
 def active_records(db: Session, project_id: int, subject: str | None = None) -> list[KnowledgeRecord]:
     q = db.query(KnowledgeRecord).filter(KnowledgeRecord.project_id == project_id, KnowledgeRecord.status == "accepted")
     if subject:
@@ -235,6 +229,7 @@ def _apply_decide(db: Session, project: Project, op: dict[str, Any], actor: str,
         if op.get("reason"):
             rec.reason = op["reason"]
     rec.updated_at = _now()
+    db.flush()  # subsequent operations in this patch must see this decision
     return rec
 
 
@@ -246,7 +241,20 @@ def commit_patch(
     cur = current_revision(db, project.id)
     if base_revision != cur:
         raise StaleRevision(base_revision, cur)
+    if not ops:
+        return {"revision": cur, "records": []}
     rev = cur + 1
+    # Reserve exactly the checked revision before touching records. The unique
+    # (project_id, revision) constraint serializes competing commits, including
+    # the first commit to a project; a loser rolls back without applying its ops.
+    reservation = ProjectRevision(project_id=project.id, revision=rev, actor=actor,
+                                  summary=summary or f"{len(ops)} knowledge change(s)", created_at=_now())
+    db.add(reservation)
+    try:
+        db.flush([reservation])
+    except IntegrityError:
+        db.rollback()
+        raise StaleRevision(base_revision, current_revision(db, project.id))
     results: list[KnowledgeRecord] = []
     try:
         for op in ops:
@@ -259,17 +267,10 @@ def commit_patch(
                 results.append(_apply_decide(db, project, op, actor, rev))
             else:
                 raise KnowledgeError(f"unknown op {kind!r}")
-        if not results:
-            return {"revision": cur, "records": []}
-        _bump(db, project.id, actor, summary or f"{len(results)} knowledge change(s)")
         project.updated_at = _now()
         db.flush()  # autoflush is off: make the new record states visible to sync_brief
         sync_brief(db, project)
         db.commit()
-    except IntegrityError:
-        # uq_project_revision: a concurrent commit claimed this revision first.
-        db.rollback()
-        raise StaleRevision(base_revision, current_revision(db, project.id))
     except Exception:
         db.rollback()
         raise

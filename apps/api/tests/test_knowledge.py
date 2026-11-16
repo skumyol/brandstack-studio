@@ -141,6 +141,27 @@ class TestBackfill:
 
 
 class TestMigrations:
+    def test_interrupted_knowledge_upgrade_recovers_tables_and_indexes(self, tmp_path):
+        from sqlalchemy import create_engine, inspect
+        from alembic import command
+        from app.db.migrations import alembic_config, legacy_tables
+        from app.db.session import Base
+        for partial in ("knowledge_records", "project_revisions"):
+            eng = create_engine(f"sqlite:///{tmp_path / (partial + '.db')}")
+            Base.metadata.create_all(eng, tables=legacy_tables(Base.metadata))
+            with eng.begin() as conn:
+                command.upgrade(alembic_config(connection=conn), "0001")
+                Base.metadata.tables[partial].create(conn)
+                for index in Base.metadata.tables[partial].indexes:
+                    index.drop(conn)
+            with eng.begin() as conn:
+                command.upgrade(alembic_config(connection=conn), "head")
+            inspector = inspect(eng)
+            assert {"knowledge_records", "project_revisions"} <= set(inspector.get_table_names())
+            assert "ix_knowledge_records_status" in {i["name"] for i in inspector.get_indexes("knowledge_records")}
+            assert "ix_project_revisions_project_id" in {i["name"] for i in inspector.get_indexes("project_revisions")}
+            eng.dispose()
+
     def test_alembic_upgrade_and_downgrade(self, tmp_path):
         from sqlalchemy import create_engine, inspect
         from alembic import command
@@ -158,6 +179,38 @@ class TestMigrations:
 
 
 class TestEvidenceConflicts:
+    def test_accepting_competing_proposals_updates_current_value_and_brief(self, client, auth_headers, db_session):
+        from app.services import knowledge as kn
+        pid = _project(client, auth_headers)
+        key = "primary_guests"
+        _patch(client, auth_headers, pid, [{"op": "add", "subject": key, "content": "Old audience",
+                                           "authority": "user_confirmed"}])
+        project = db_session.get(Project, pid)
+        proposals = kn.commit_patch(db_session, project, [
+            {"op": "add", "subject": key, "content": value, "source_type": "agent_inference"}
+            for value in ("Local artists", "Visiting designers")
+        ], base_revision=kn.current_revision(db_session, pid), actor="memory_curator")["records"]
+        values = [(p.id, p.content) for p in proposals]
+        for proposal_id, content in values:
+            assert _patch(client, auth_headers, pid, [{"op": "accept", "target_id": proposal_id}]).status_code == 200
+            assert _brief_fields(client, auth_headers, pid)[key] == content
+        db_session.expire_all()
+        assert [r.content for r in kn.active_records(db_session, pid, key)] == ["Visiting designers"]
+
+    def test_accepting_competing_proposals_in_one_patch_has_one_live_value(self, client, auth_headers, db_session):
+        from app.services import knowledge as kn
+        pid = _project(client, auth_headers)
+        _patch(client, auth_headers, pid, [{"op": "add", "subject": "audience", "content": "Old", "authority": "user_confirmed"}])
+        project = db_session.get(Project, pid)
+        proposals = kn.commit_patch(db_session, project, [
+            {"op": "add", "subject": "audience", "content": value, "source_type": "agent_inference"}
+            for value in ("Artists", "Designers")
+        ], base_revision=1, actor="memory_curator")["records"]
+        out = _patch(client, auth_headers, pid, [{"op": "accept", "target_id": p.id} for p in proposals])
+        assert out.status_code == 200
+        db_session.expire_all()
+        assert [r.content for r in kn.active_records(db_session, pid, "audience")] == ["Designers"]
+
     def test_conflicting_document_facts_need_a_decision_but_user_statements_still_win(self, client, auth_headers, db_session):
         from app.models import Project
         from app.services import knowledge as kn

@@ -13,6 +13,7 @@ import logging
 import re
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.models import Artifact, ArtifactCritique, KnowledgeRecord, Project, ResearchNote, User
@@ -98,6 +99,7 @@ def parse_llm_issues(raw: str) -> tuple[list[dict], list[str]]:
 async def run_critique(db: Session, user: User, project: Project, art: Artifact,
                        allowed_tools: list[str] | None = None) -> ArtifactCritique:
     row = A.version_row(db, art)
+    base_version = row.version
     secs = A.sections_of(row)
     text = A.to_markdown(art, secs)
     basis = json.loads(row.basis_json or "{}")
@@ -134,7 +136,10 @@ async def run_critique(db: Session, user: User, project: Project, art: Artifact,
             attempt_sec=150, label="critic")
         llm_issues, missing = parse_llm_issues(raw)
         issues += llm_issues
-    crit = ArtifactCritique(artifact_id=art.id, version=art.current_version, verdict=verdict_for(issues),
+    db.refresh(art)
+    if art.current_version != base_version:
+        raise A.StaleArtifact(base_version, art.current_version)
+    crit = ArtifactCritique(artifact_id=art.id, version=base_version, verdict=verdict_for(issues),
                             issues_json=json.dumps(issues), missing_evidence_json=json.dumps(missing),
                             status="open" if issues else "addressed", surfaced=False, created_at=jobs._now())
     db.add(crit)
@@ -145,6 +150,9 @@ async def run_critique(db: Session, user: User, project: Project, art: Artifact,
 
 async def reconcile(db: Session, user: User, project: Project, art: Artifact, crit: ArtifactCritique) -> ArtifactCritique:
     """Lead Strategist answers each issue: revise (accepted) or defend. Accepted sections stay untouched."""
+    db.refresh(art)
+    if art.current_version != crit.version:
+        raise A.StaleArtifact(crit.version, art.current_version)
     issues = json.loads(crit.issues_json)
     if not issues:
         return crit
@@ -163,21 +171,17 @@ async def reconcile(db: Session, user: User, project: Project, art: Artifact, cr
                                                 "project_knowledge": kn.context_block(db, project.id, 3000)}, ensure_ascii=False)}],
         project.id, "critique_reconcile")
     db.refresh(art)
+    if art.current_version != base_version:
+        raise A.StaleArtifact(base_version, art.current_version)
     data = A._json(raw)
     changes = {s.get("id"): s.get("body") for s in (data.get("sections") or []) if isinstance(s, dict)}
     revised = False
-    if art.current_version == base_version:
-        for sec in secs:
-            body = changes.get(sec["id"])
-            if body and str(body).strip() and sec["status"] != "accepted" and str(body).strip() != sec["body"]:
-                sec["body"], revised = str(body).strip(), True
-    else:
-        # The user edited or accepted sections while we awaited the model: `secs`
-        # is the old text, so writing it would revert their work.
-        log.warning("artifact %s moved from version %s to %s during reconciliation; discarding revisions",
-                    art.id, base_version, art.current_version)
+    for sec in secs:
+        body = changes.get(sec["id"])
+        if body and str(body).strip() and sec["status"] != "accepted" and str(body).strip() != sec["body"]:
+            sec["body"], revised = str(body).strip(), True
     if revised:
-        A._write_version(db, art, secs, "lead_strategist", "Revised after strategy critique")
+        A._write_version(db, art, secs, "lead_strategist", "Revised after strategy critique", base_version=base_version)
         flagged = A._cascade_stale(db, art, f"'{art.title}' was revised after critique")
         db.commit()
         if flagged:
@@ -198,7 +202,9 @@ async def reconcile(db: Session, user: User, project: Project, art: Artifact, cr
     stances_set = {i["stance"] for i in issues}
     crit.status = "addressed" if stances_set == {"accepted"} else ("defended" if "unresolved" not in stances_set else "open")
     crit.surfaced = any(i["surfaced"] for i in issues)
-    crit.version = art.current_version if revised else crit.version
+    # A usage/event commit expires `art`; do not relabel this critique with a
+    # newer user version that might have landed after our own revision commit.
+    crit.version = base_version + 1 if revised else base_version
     db.commit()
     return crit
 
@@ -210,9 +216,18 @@ async def review_cycle(db: Session, user: User, project: Project, art: Artifact,
     if cfg.enabled and cfg.mode == "apply":
         crit = await reconcile(db, user, project, art, crit)
     db.refresh(art)
+    if art.current_version != crit.version:
+        raise A.StaleArtifact(crit.version, art.current_version)
     blocked = any(i.get("stance") != "accepted" and i["severity"] == "high" for i in json.loads(crit.issues_json))
     if art.status == "internal_review" and not blocked:
-        art.status, art.updated_at = "user_review", jobs._now()
+        changed = db.execute(update(Artifact).where(Artifact.id == art.id,
+                             Artifact.current_version == crit.version, Artifact.status == "internal_review")
+                             .values(status="user_review", updated_at=jobs._now())
+                             .execution_options(synchronize_session=False)).rowcount
+        if changed != 1:
+            db.rollback()
+            db.refresh(art)
+            raise A.StaleArtifact(crit.version, art.current_version)
         db.commit()
         jobs.emit_event(db, art.project_id, "artifact.ready_for_review", {"artifact_id": art.id, "title": art.title})
     elif blocked:

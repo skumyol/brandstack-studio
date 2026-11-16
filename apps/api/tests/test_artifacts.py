@@ -252,6 +252,61 @@ async def test_accepted_sections_untouched_by_reconcile(client, auth_headers, db
 
 # ── generation ───────────────────────────────────────────────────────────────
 
+@pytest.mark.parametrize("during", ["critique", "reconcile"])
+async def test_review_rejects_user_changes_during_model_call(client, auth_headers, db_session, monkeypatch, during):
+    pid = _pid(client, auth_headers)
+    a = _mk(client, auth_headers, pid)
+    art = db_session.get(Artifact, a["id"])
+    art.status = "internal_review"
+    db_session.commit()
+
+    def user_changes():
+        # Independent user session commits while the worker awaits the model.
+        from sqlalchemy.orm import Session
+        with Session(db_session.bind, autoflush=False) as user_db:
+            user_art = user_db.get(Artifact, a["id"])
+            A.edit_section(user_db, user_art, "s1", body="New user text", actor="user", base_version=1)
+            A.accept_section(user_db, user_art, "s1", base_version=2)
+        db_session.commit()  # mirrors ModelRouter's usage commit / ORM expiration
+
+    async def critique_llm(*args, **kwargs):
+        if during == "critique":
+            user_changes()
+        return json.dumps({"issues": [{"severity": "medium", "rationale": "Needs evidence"}]})
+
+    async def lead_llm(*args, **kwargs):
+        if during == "reconcile":
+            user_changes()
+        return json.dumps({"sections": [{"id": "s1", "body": "Old AI revision"}],
+                           "responses": [{"index": 0, "stance": "accepted"}]})
+
+    from app.services.model_router import ModelRouter
+    monkeypatch.setattr(ModelRouter, "complete", critique_llm)
+    monkeypatch.setattr(A, "_lead_llm", lead_llm)
+    with pytest.raises(A.StaleArtifact):
+        await critic.review_cycle(db_session, db_session.query(User).first(), db_session.get(Project, pid), art)
+    db_session.rollback()
+    db_session.refresh(art)
+    assert art.current_version == 3 and art.status == "internal_review"
+    assert A.sections_of(A.version_row(db_session, art))[0] == {
+        "id": "s1", "title": "Idea", "body": "New user text", "status": "accepted"}
+
+
+def test_editing_approved_foundation_flags_transitive_dependents(client, auth_headers, db_session):
+    pid = _pid(client, auth_headers)
+    pos = _mk(client, auth_headers, pid)
+    _to_review(client, auth_headers, pid, pos["id"])
+    assert client.post(f"/projects/{pid}/artifacts/{pos['id']}/approve", json={}, headers=auth_headers).status_code == 200
+    narrative = _mk(client, auth_headers, pid, kind="narrative", title="Story")
+    verbal = _mk(client, auth_headers, pid, kind="verbal_identity", title="Voice", depends_on_artifacts=[narrative["id"]])
+    assert client.patch(f"/projects/{pid}/artifacts/{pos['id']}/sections/s1",
+                        json={"body": "Changed foundation", "base_version": 1}, headers=auth_headers).status_code == 200
+    db_session.expire_all()
+    for aid in (narrative["id"], verbal["id"]):
+        child = db_session.get(Artifact, aid)
+        assert child.stale and child.current_version == 1
+    assert db_session.get(Artifact, pos["id"]).status == "drafting"
+
 async def test_generate_competing_directions_as_drafts(client, auth_headers, db_session, monkeypatch):
     seen = {}
 

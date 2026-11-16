@@ -65,6 +65,7 @@ async def upsert_chunks(db: Session, user: User, project_id: int, collection: st
         if hit:
             keep.add(hit.id)
             hit.authority = authority
+            hit.locator = json.dumps(it.get("locator") or {})
         else:
             new_items.append((it, h))
         wanted.append((it, h))
@@ -215,7 +216,9 @@ async def index_artifacts(db: Session, user: User, project_id: int) -> int:
         if not row:
             continue
         items = [
-            {"content": p, "locator": {"title": a.title, "kind": a.kind, "status": a.status, "section": s["title"]}}
+            {"content": p, "locator": {"title": a.title, "kind": a.kind, "status": a.status,
+                                       "version": a.current_version, "stale": a.stale,
+                                       "section": s["title"], "section_status": s.get("status", "draft")}}
             for s in json.loads(row.sections_json or "[]")
             for p in chunk_text(f"{s['title']}\n{s['body']}")
         ]
