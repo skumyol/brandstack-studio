@@ -1,5 +1,7 @@
 # BrandStack Studio: Marc & Chantal design adaptation plan
 
+The composition in this plan was superseded by the [16 November live-reference correction](marc-chantal-live-reference-2026-11-16.md). Use `DESIGN.md` for the current system.
+
 Updated: 2026-11-14. Status: implemented and verified. See the [implementation and verification record](marc-chantal-implementation-2026-11-14.md). The specifications below retain the original plan and distinguish measured reference details from application adaptations.
 
 ## 1. Direction

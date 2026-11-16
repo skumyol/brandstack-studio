@@ -4,18 +4,18 @@ BrandStack is a working environment for brand strategists. The interface should 
 
 ## Direction
 
-White surfaces, near-black text, Charter editorial headings, and Merriweather Sans functional typography. The direction follows the user's Marc & Chantal PDF reference: orange identity details, pale pink, fine rules, and flat surfaces. Use original orange/coral/pink gradients on entry and authentication introductions. Keep strategy documents, forms, and conversations on solid surfaces. Avoid oversized pills, frosted surfaces, and competing accent colors. Reference evidence and adaptations are documented in `docs/marc-chantal-reference-study-2026-11-14.md`.
+BrandStack is an independent brand. Use the Marc & Chantal reference for typographic character, legibility, whitespace, fine rules, and editorial restraint. Do not reproduce its distinctive banners, orange/pink orbs, signature roundel, imagery, or page composition. The public opening is an original text-led introduction to BrandStack's product, with a black Charter wordmark and an orange paper-stack symbol. Authentication uses white surfaces and open form/story columns without decorative banners. Current reference measurements and the subsequent user correction are documented in `docs/marc-chantal-live-reference-2026-11-16.md`.
 
 ## Foundations
 
-- Canvas and surfaces: `#FFFFFF`; selected/quiet surface: `#FFF3EC`.
-- Ink: `#111111`; secondary text: `#555555`; quiet rules: `#EEEEEE`; control boundaries: `#767676`.
-- Brand orange: `#EB6100`; pink: `#FFB5EF`. Use orange for identity artwork and decorative detail. Rust `#973E00` is the accessible text, focus, and selection-marker accent. Primary controls are near-black with white text. Orange on white does not meet normal-text contrast, so use rust for links.
-- Editorial typography: self-hosted Bitstream Charter, with Georgia fallback. It is a documented substitute for the PDF's ITC edition. Use regular-weight page titles, document headings, introductions, and designed empty states; retain actual bold and italic font faces for emphasized text. Page titles are 26–32px; output titles 28–36px; document sections 20–24px. Keep the workspace project header compact.
+- Canvas and surfaces: `#FFFFFF`; selected/quiet surface: `#F3F3F3`; editorial bands and secondary surfaces: `#EEEEEE`. Neutral gray replaces the earlier peach panels.
+- Ink: `#000000`; secondary text: `#555555`; quiet rules: `#EEEEEE`; control boundaries: `#767676`.
+- Brand orange: `#EB6100`; pink `#FFB5EF` is reserved for text selection. Use orange sparingly for the stack symbol, large editorial emphasis, and decorative markers. Rust `#973E00` remains the accessible small-text/focus accent. Primary workspace controls are black with white text. Avoid orange/pink gradient artwork.
+- Editorial typography: self-hosted Bitstream Charter, with Georgia fallback. It is a documented substitute for the live site's Charter ITC Std. Use regular-weight page titles, document headings, introductions, and designed empty states; retain actual bold and italic font faces for emphasized text. Public introductions are 36/42px, section titles 22/28px, and italic introductions 22/32px, with normal tracking. Page titles are 26–32px; output titles 28–36px; document sections 20–24px. Keep the workspace project header compact.
 - Functional typography: self-hosted Merriweather Sans, with Arial/Helvetica fallback, using complete normal and italic variable fonts. Main content 14–16px; supporting labels at least 12px. Mobile inputs use 16px to avoid browser zoom. Font sources and licenses are recorded in `apps/web/app/fonts/README.md` and `apps/web/licenses/`.
 - Spacing: 4px base. Prefer 8, 12, 16, 24, 32, 40, 48px.
 - Corners: 2px for controls, 4px for surfaces and dialogs. Progress indicators and status badges may be round.
-- Shadows: none on normal cards or project rows; reserve shadows for floating overlays. Active project views use a rust underline; selected workflow steps use a pale orange surface and rust marker.
+- Shadows: none on normal cards or project rows; reserve shadows for floating overlays. Active project views use an orange underline; selected workflow steps use a neutral gray surface and rust marker.
 
 ## Components
 
@@ -29,7 +29,9 @@ Use descriptive action labels. Every field needs an accessible name. Use visible
 
 ## Layout
 
-The project collection has a bounded reading width of 1240px and fits the viewport. Use a single compact list with shared column labels, 64px desktop rows, and 88px mobile rows. Each row identifies the project, client/market, current focus, and progress. Size pagination to the available height; keep search, filters, and page controls visible. Reset pagination when searching, filtering, or sorting. New project and My work open in focused dialogs, with overdue work flagged on its trigger. Studio totals belong in a popover. Search and filter controls remain available when the result set is empty.
+The public entry introduces the actual product with a large Charter headline, an italic orange second line, explanatory copy, and immediate account links. Keep the account actions directly below the supporting copy. A single supporting sentence identifies hotel, retail, and place branding; do not split it into a “Made for” label and unrelated columns. Desktop content uses 7.5% side margins, bounded at 1440px. The white public header is 80px high (72px on mobile). Log in and Menu use the same 14px functional type and 44px targets. A right-side navigation panel is bounded at 420px, with a visible heading, 52px link rows, and current-page state. Radix provides focus trapping, Escape dismissal, and focus return. Authentication uses open story/form columns on white; put the form first on mobile. There is no decorative hero banner or animation.
+
+The project collection uses the same 85% container, bounded at 1440px, and fits the viewport. Use a single compact list with shared column labels, 64px desktop rows, and 88px mobile rows. Each row identifies the project, client/market, current focus, and progress. Size pagination to the available height; keep search, filters, and page controls visible. Reset pagination when searching, filtering, or sorting. New project and My work open in focused dialogs, with overdue work flagged on its trigger. Studio totals belong in a popover. Search and filter controls remain available when the result set is empty.
 
 The desktop workspace has a 256px workflow sidebar and a flexible main surface. Work, Brief, Outputs, and Sources have separate views. Use one 48px conversation toolbar for thinking modes, the selected step, and conversation controls. Show the step name once in the toolbar; avoid stacked title bars. Below 1024px, workflow opens in a focused dialog. Keep conversation instances mounted when changing views; ongoing responses expose a reachable Stop action outside Work. Switching thinking modes moves keyboard focus to the newly visible mode control. Keep the composer and workflow completion controls reachable while their content scrolls. Use dynamic viewport height on mobile.
 
@@ -60,3 +62,11 @@ Branding settings preview the selected studio’s logo, colors, and welcome mess
 ## Verification
 
 Review rendered layouts at 375px, 768px, and 1440px. Check overflow, reachable controls, form validation, keyboard focus, and failure recovery. Browser regression coverage lives in `apps/web/e2e/`. Generated export fidelity and client-facing flows require their own end-to-end verification; appearance alone does not prove completion.
+
+## Alignment and menus
+
+Use the same outer container for Projects, Settings, and the shared navigation. Keep document reading widths bounded within workspace surfaces. Project headers are 64px high; actions have consistent 44px targets, with icon-only sharing and preview on phones. Long project names may occupy two lines on phones. Keep the workspace view switch available in the phone project-actions menu.
+
+Settings offers only destinations that exist for the selected organization. Desktop section links show the selected location; phones use a labeled section picker. All targets clear the sticky navigation. Keep a requested destination aligned while asynchronous content loads; stop following it as soon as the user scrolls or interacts. Dialog headings align left with their fields and reserve room for the close control. Embedded project panels have visible headings above their tabs.
+
+Project-intelligence tabs form a consistent two-column layout, use unique per-instance identifiers, and support keyboard selection. Return focus to the project-panel trigger on close. Dropdown menus and popovers must stay within the viewport; menu items are at least 44px high on phones and touch devices.

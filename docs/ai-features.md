@@ -6,19 +6,32 @@ Detailed documentation of the AI subsystems beyond the base model router and con
 
 The AI can call tools mid-conversation when using an OpenAI-compatible provider (OpenAI, OpenRouter, DeepSeek, Qwen). Anthropic and mock providers skip tool calling.
 
-### Available Tools
+### Available tools and role assignment
 
-- **web_search** — DuckDuckGo HTML search for real-time information (competitor research, market trends, cultural references). Returns titles + snippets + URLs.
-- **cross_project_search** — Searches across all of the user's projects for relevant outputs. Uses the existing `search_cross_project()` function (semantic search first, ILIKE fallback).
-- **file_read** — Reads a project's source material or output document by ID. Returns the full text content.
-- **vision_analyze** — Analyzes an image in detail using the model's vision capability. Accepts an image URL or base64 data URI.
+`agent_tool_policy.py` is the application-owned capability map. The settings API exposes each role's `tools` list; studio prompt overrides cannot grant capabilities.
+
+| Role | Capabilities | Execution |
+|---|---|---|
+| Lead Strategist (all chat personas) | `search_project`, `file_read`, `cross_project_search`, `web_search`, `vision_analyze`, `request_research` | Bounded tool planning before the final chat answer |
+| Strategy Critic | `search_project`, `file_read` | Artifact critique checks evidence in the current project; automatic scoring remains a supplied-input pass |
+| Research Analyst | `web_search` | Fixed research pipeline enforces `TaskSpec.allowed_tools` and query budget |
+| Source Analyst | `vision_analyze` | Source pipeline supplies document pages; chat vision uses this role's model and instructions |
+| Memory Curator | None | Latest-message extraction with existing records supplied |
+| Embeddings | None | Vector encoding, no conversational prompt |
+
+- **web_search** tries configured Tavily, Brave, OpenRouter web search, then DuckDuckGo. Results are snippets and URLs, not verified full reports. Queries must omit confidential project details.
+- **search_project** returns bounded excerpts with collection, ref_type/ref_id, page, authority and locator. A source/output id can feed a subsequent **file_read**, which returns up to 5,000 characters. Other result types remain searchable excerpts, not file ids.
+- **cross_project_search** finds accessible past work as precedent, not evidence about the active client.
+- **vision_analyze** uses the configured Source Analyst and preserves its custom instructions. Disabling that role disables chat image analysis too.
+- **request_research** creates an approval-pending task; it never reports research as completed. Disabled research creates no task.
 
 ### Flow
 
-1. `chat_node` calls `ModelRouter.complete_with_tools()` (non-streaming) with tool definitions
-2. If the model returns `tool_calls`, the tools are executed and results appended to messages
-3. The model is called again with tool results (max 3 iterations)
-4. Once no more tool calls are needed, the final response is streamed to the user
+Streaming and non-streaming chat share `gather_tool_evidence()`. On supported providers, a tool-only planning pass decides whether supplied context is sufficient. There is no English-keyword gate, so short follow-ups and Chinese requests can retrieve evidence too. The planner is instructed to return `READY` without drafting when no tool is needed.
+
+The loop observes each batch before choosing dependent calls. It allows at most three calls total and three planning rounds, within a 90-second wall-clock budget. Duplicate calls are skipped; research delegation ends the loop. Arguments are validated against the advertised JSON schemas, tools are checked against role/task allowlists, and project access is checked at execution. Research task creation requires editor access. Results are length-limited JSON-labelled untrusted data, kept out of the system instruction layer. Planning failure or timeout preserves completed evidence and tells final generation which checks remain incomplete.
+
+Final generation is separate from planning and streams normally on the streaming route. This adds a planning request on supported providers even when no lookup is needed. Unsupported providers and offline preview retain supplied-context generation. The research pipeline uses anonymised planned fallback queries within the same query budget; it never falls back to sending the raw private objective to web search.
 
 ### SSE Events
 
@@ -144,5 +157,25 @@ User-managed prompt overrides with versioning.
 
 - Users can create custom prompts keyed by agent/step (e.g., `chat_brand_strategist`, `critique`)
 - Templates support versioning and can be activated/deactivated
-- Active templates are injected into the prompt builder in place of defaults
-- Endpoint: `GET/POST/PUT/DELETE /prompt-templates`
+- Active step templates are layered over the built-in playbook in the prompt builder
+- Endpoint: `GET/POST /prompt-templates`, `PATCH/DELETE /prompt-templates/{id}`
+
+## Agent roles and model configuration
+
+Each LLM capability has a role resolved per user from `agent_role_settings` (Settings → AI team): `conversation_agent` (Lead Strategist), `memory_curator`, `source_analyst` (vision/OCR), `research_analyst`, `strategy_critic`, `embedding`. The admin picks provider/model per role, enables or disables it, and sets `off|shadow|apply` for roles that change project state. Defaults: workers on DeepSeek via OpenRouter, embeddings on Qwen3 Embedding 8B, conversation on `auto` routing until a frontier model (for example Kimi K3.1 Pro) is chosen. Provider keys stay under Settings → Provider keys. See `docs/architecture.md` → Project Intelligence for behaviour and guarantees.
+
+### Role instructions and prompt engineering
+
+AI team uses a compact list with one role editor open at a time. Drafts stay in place when switching roles; save and discard affect only that role. Model, run mode, and additional instructions save together. Restore defaults resets the model, mode, and instructions for that role. These settings belong to the signed-in user and apply across their projects.
+
+Each language-model role exposes its default behaviour and accepts up to 6,000 characters of additional instructions (tone, priorities, examples, or evaluation criteria). Defaults are defined in `app/services/agent_prompts.py` and shared by Settings and execution. Additional instructions are stored in `AgentRoleSetting.options_json.prompt_instructions`; existing options are preserved on save. They are layered into the system prompt for conversations (including brainstorm, regeneration, multimodal, and Hermes), artifact drafting and reconciliation, memory curation, source analysis, research planning/synthesis, and critique. Task schemas and evidence rules remain in effect. Embeddings have no language prompt.
+
+Workflow-specific overrides remain under Prompts and apply to the selected step's playbook. Default conversation principles in `packages/prompts/brandstack-master.md` now distinguish evidence from hypotheses and approval from suggestion, require strategic differences between routes, and connect recommendations to project truth and trade-offs.
+
+### Design guidance and validation
+
+The role prompts define purpose, evidence boundaries, useful examples, stopping rules and task-specific output contracts. Chat personas add domain judgement (for example naming territory, pronunciation and legal-verification boundaries) rather than only a title. General behaviour lives in `agent_prompts.py`, capability guidance in `agent_tool_policy.py`, personas in `prompts.py`, and shared conversation principles in `packages/prompts/brandstack-master.md`. Workflow playbooks remain generated from their canonical commands.
+
+This applies the official guidance to use focused tools, meaningful bounded results, clear descriptions, simple workflows and verifiable evaluations: [Writing effective tools for agents](https://www.anthropic.com/engineering/writing-tools-for-agents) and [Building effective agents](https://www.anthropic.com/engineering/building-effective-agents). No provider/model defaults change.
+
+`tests/test_agent_tools.py` exercises dependent search/read, ready-without-tools, role/task denial, schema validation, cross-user isolation, timeouts, duplicate suppression, budget limits, approval-pending delegation, streaming/non-streaming execution, critic lookup and Source Analyst routing. `test_research.py` covers permission/budget enforcement and anonymised fallback. These are deterministic execution checks; they do not establish live-model answer quality or latency. Run a credentialed pilot for those measurements.

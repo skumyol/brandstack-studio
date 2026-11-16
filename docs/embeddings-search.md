@@ -15,8 +15,7 @@ Text is split into overlapping chunks before embedding:
 
 ### Embedding Generation
 
-- Uses OpenAI-compatible embeddings API (`text-embedding-3-small` by default)
-- Falls back to OpenRouter if OpenAI key is not available
+- Uses the OpenAI-compatible embeddings API of the configured provider. The default model is `qwen/qwen3-embedding-8b` via OpenRouter (the legacy `ModelRouter.embed` default was an OpenAI model and was changed to match the Qwen/DeepSeek policy). The model is configurable per user under Settings → AI team → Embeddings
 - Input capped at 8000 characters
 - Embeddings stored as JSON arrays in `DocumentChunk.embedding` and `OutputEmbedding` tables
 
@@ -73,3 +72,14 @@ The context retrieval service (`context_retrieval.py`) uses semantic search for:
 - No vector DB index — cosine similarity computed in Python over all chunks. Fine for hundreds of projects; would need pgvector or similar for scale.
 - Embeddings require an API key — falls back to ILIKE when unavailable.
 - Chunk size is fixed (1000 chars) — not adaptive to document structure.
+
+## Unified project retrieval (BrandStack 2.0)
+
+New retrieval lives in `app/services/retrieval.py` and `app/services/embeddings.py`; the sections above describe the legacy path, which remains for existing features.
+
+- **Index**: `search_chunks` holds chunks for four collections: `knowledge` (accepted/proposed records), `source` (uploaded-document fragments and research notes), `conversation` (user messages) and `artifact` (outputs). Each chunk stores `kind` (text/ocr/visual/summary), `page`, a JSON `locator`, `authority`, and the embedding identity (`embed_model`, `embed_dim`, `index_version`).
+- **Search**: `hybrid_search` fuses vector similarity and BM25-style keyword rank (reciprocal-rank fusion), multiplies by authority (confirmed > stated > source-supported > inferred) and a mild recency factor, and can filter by collection, ref or kind. An optional `rerank` callback is available where quality justifies the cost. Everything is scoped to one project; callers authorise the project first. Endpoint: `POST /projects/{id}/search`; chat tool: `search_project`.
+- **Confirmed constraints are not retrieved**: they are injected into the Lead Strategist's context directly (`knowledge.context_block`).
+- **Embedding changes**: vectors with a different model or dimension are skipped by search. `retrieval.reembed_stale` (job `embeddings.reindex`, `POST /projects/{id}/reindex`) re-embeds those chunks. Unchanged text (same hash) is never re-embedded.
+- **Preview mode**: with no embedding key, deterministic hashing vectors (`mock-hash`, 64-d) keep search working offline; keyword scoring still contributes.
+- **Postgres path**: swap the keyword leg for `tsvector`/`ts_rank` and the cosine loop for pgvector; function signatures stay the same.

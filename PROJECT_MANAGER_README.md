@@ -198,7 +198,8 @@ For an engineering issue, provide the environment URL, project/output identifier
 | [User flow](docs/user-flow.md) | More detailed product walkthrough; confirm UI labels against the current app |
 | [Release checklist](docs/release-checklist.md) | Environment-specific verification and delivery acceptance |
 | [Design system](DESIGN.md) | Current typography, colors, components, layout, and interaction expectations |
-| [Visual implementation record](docs/marc-chantal-implementation-2026-11-14.md) | Recent design scope and recorded validation |
+| [UI alignment and navigation review](docs/ui-alignment-review-2026-11-16.md) | Current menu, responsive layout, keyboard-navigation fixes, and validation |
+| [Live-reference design correction](docs/marc-chantal-live-reference-2026-11-16.md) | Current design scope, measured reference details, and recorded validation |
 | [Architecture](docs/architecture.md) | Engineering orientation; implementation and newer release records take precedence over dated defaults |
 | [Workflow source of truth](docs/source-of-truth.md) | Where workflow instructions are maintained and how changes reach the product |
 | [InDesign guide](docs/indesign-plugin.md) | Companion panel integration and host-specific delivery details |

@@ -1,5 +1,7 @@
 # Marc & Chantal visual adaptation
 
+Historical record. The public composition and palette were corrected after inspecting the live site on 16 November; see the [current live-reference record](marc-chantal-live-reference-2026-11-16.md).
+
 Implemented on 2026-11-14 from the [reference study](marc-chantal-reference-study-2026-11-14.md) and [design plan](marc-chantal-design-plan-2026-11-14.md).
 
 ## Result

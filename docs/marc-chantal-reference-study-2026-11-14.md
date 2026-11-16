@@ -1,5 +1,7 @@
 # Marc & Chantal reference study
 
+Historical PDF study. See the [16 November live inspection and correction](marc-chantal-live-reference-2026-11-16.md) for current measured layout, typography, and implementation evidence.
+
 Date: 2026-11-14. Reference: [marc-chantal.com](https://www.marc-chantal.com/).
 
 ## Evidence and scope
