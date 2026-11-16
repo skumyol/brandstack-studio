@@ -3,7 +3,7 @@ import { humanize } from "@/lib/utils";
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
-import { api, ApiError, OutputDocument, Project, WorkflowStep } from "@/lib/api";
+import { api, ApiError, getFeatures, OutputDocument, Project, WorkflowStep } from "@/lib/api";
 import { PanelLeft, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -19,6 +19,7 @@ import { DeckPreview } from "@/components/workspace/DeckPreview";
 import { StepReview } from "@/components/workspace/StepReview";
 import { SourceMaterials } from "@/components/workspace/SourceMaterials";
 import { ReadOnlyWorkspace } from "@/components/workspace/ReadOnlyWorkspace";
+import { ChatFirstWorkspace } from "@/components/workspace/ChatFirstWorkspace";
 
 type Tab = "brainstorm" | "chat";
 
@@ -47,6 +48,20 @@ export default function ProjectWorkspace() {
   const onChatActivity = useCallback((active: boolean, stop: () => void) => { stopActions.current.chat=stop; setActivity(previous => previous.chat===active ? previous : {...previous,chat:active}); }, []);
   const onBrainstormActivity = useCallback((active: boolean, stop: () => void) => { stopActions.current.brainstorm=stop; setActivity(previous => previous.brainstorm===active ? previous : {...previous,brainstorm:active}); }, []);
   const [completing, setCompleting] = useState(false);
+  // null = still deciding. Precedence: ?view= in the URL, then the saved choice, then the server feature flag.
+  const [chatFirst, setChatFirst] = useState<boolean | null>(null);
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get("view");
+    let saved: string | null = null;
+    try { saved = window.localStorage.getItem("bs:workspace-view"); } catch { /* storage unavailable */ }
+    const explicit = fromUrl === "chat" ? true : fromUrl === "classic" ? false : saved === "chat" ? true : saved === "classic" ? false : null;
+    if (explicit !== null) { setChatFirst(explicit); return; }
+    getFeatures().then(f => setChatFirst(!!f.chat_first_workspace)).catch(() => setChatFirst(false));
+  }, []);
+  const switchView = useCallback((chat: boolean) => {
+    setChatFirst(chat);
+    try { window.localStorage.setItem("bs:workspace-view", chat ? "chat" : "classic"); } catch { /* storage unavailable */ }
+  }, []);
   const load = useCallback(async (preferredStep?: string) => {
     const request = ++loadRequest.current;
     setLoadError("");
@@ -136,6 +151,9 @@ export default function ProjectWorkspace() {
 
   if (project.can_edit === false) return <ReadOnlyWorkspace key={project.id} project={project} outputs={outputs} steps={steps} onRefresh={load} error={loadError} />;
 
+  if (chatFirst === null) return <main className="flex min-h-screen flex-col"><TopNav /><p role="status" className="p-8">Loading project…</p></main>;
+  if (chatFirst) return <ChatFirstWorkspace project={project} steps={steps} activeStep={activeStep} outputs={outputs} onSaveOutput={saveOutput} onSwitchView={() => switchView(false)} />;
+
   const currentStep = steps.find(s => s.step_key === activeStep);
   const showStepReview = currentStep && (currentStep.status === "completed" || currentStep.status === "skipped");
   const thinkingModes = <div className="flex min-w-0 flex-1 items-center gap-3"><div role="group" aria-label="Thinking mode" className="flex shrink-0 items-center gap-0.5 rounded-md bg-paper p-0.5">{(["chat","brainstorm"] as const).map(mode => <Button key={mode} data-mode={mode} variant="ghost" size="sm" className={`h-8 min-h-8 px-3 text-xs ${tab === mode ? "bg-stonepanel font-medium text-accent" : "text-muted"}`} aria-pressed={tab===mode} onClick={() => { setVisitedTabs(previous => previous.includes(mode) ? previous : [...previous,mode]); setTab(mode); requestAnimationFrame(() => workspaceRef.current?.querySelector<HTMLButtonElement>(`[data-work-mode="${mode}"] [data-mode="${mode}"]`)?.focus()); }}>{mode === "chat" ? "Chat" : "Brainstorm"}</Button>)}</div><span className="hidden min-w-0 truncate text-xs text-muted md:block" title={currentStep?.label}>{currentStep?.label}</span></div>;
@@ -143,12 +161,12 @@ export default function ProjectWorkspace() {
 
   return (
     <main ref={workspaceRef} className="workspace flex flex-col overflow-hidden">
-      <TopNav projectName={project.name} projectId={projectId}><ClientSharing projectId={projectId}/><DeckPreview projectId={projectId} compact/></TopNav>
+      <TopNav projectName={project.name} projectId={projectId} viewAction={{ label: "Chat-first view", onSelect: () => switchView(true) }}><ClientSharing projectId={projectId}/><DeckPreview projectId={projectId} compact/></TopNav>
       {(loadError || actionError) && <div role="alert" className="shrink-0 bg-red-50 px-4 py-2 text-sm text-red-700">{loadError || actionError}{loadError && <button className="ml-3 underline" disabled={loading} onClick={() => void load()}>Retry</button>}</div>}
       <Tabs value={view} onValueChange={setView} className="min-h-0 flex-1 gap-0">
-      <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-white px-3 sm:px-5">
-        <Button ref={workflowTrigger} variant="ghost" className="min-h-11 px-2 lg:hidden" onClick={() => setWorkflowOpen(true)} aria-label="Workflow"><PanelLeft size={16}/><span className="hidden min-[440px]:inline">Workflow</span></Button>
-        <TabsList variant="line" aria-label="Project views" className="h-12 gap-1"><TabsTrigger value="workspace" className="px-3">Work</TabsTrigger><TabsTrigger value="brief" className="px-3">Brief</TabsTrigger><TabsTrigger value="outputs" className="px-3">Outputs<span className="hidden text-xs text-muted sm:inline">{outputs.length}</span></TabsTrigger><TabsTrigger value="sources" className="px-3">Sources</TabsTrigger></TabsList>
+      <div className="workspace-view-bar flex min-h-12 shrink-0 items-center gap-2 border-b border-line bg-white px-3 sm:px-5">
+        <Button ref={workflowTrigger} variant="ghost" className="min-h-11 min-w-11 px-2 lg:hidden" onClick={() => setWorkflowOpen(true)} aria-label="Workflow"><PanelLeft size={16}/><span className="hidden sm:inline">Workflow</span></Button>
+        <TabsList variant="line" aria-label="Project views" className="workspace-view-tabs"><TabsTrigger value="workspace" className="px-3">Work</TabsTrigger><TabsTrigger value="brief" className="px-3">Brief</TabsTrigger><TabsTrigger value="outputs" className="px-3">Outputs<span className="hidden text-xs text-muted sm:inline">{outputs.length}</span></TabsTrigger><TabsTrigger value="sources" className="px-3">Sources</TabsTrigger></TabsList>
       </div>
       {(["chat","brainstorm"] as const).filter(mode => activity[mode] && (view !== "workspace" || tab !== mode)).map(mode => <div key={mode} role="status" className="flex shrink-0 items-center gap-2 border-b border-line bg-paper px-4 py-2 text-xs"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent"/><button className="min-h-9 text-left text-accent underline" onClick={() => { setView("workspace"); setTab(mode); }}>{mode === "chat" ? "Step response" : "Brainstorm response"} in progress</button><Button variant="ghost" size="sm" className="ml-auto" onClick={() => stopActions.current[mode]()}><Square size={13}/>Stop</Button></div>)}
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[256px_minmax(0,1fr)]">

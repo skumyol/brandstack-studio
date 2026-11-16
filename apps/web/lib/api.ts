@@ -324,3 +324,61 @@ export async function getUsageStats(days: number): Promise<UsageStats> {
 export async function listUsageRecords(limit: number = 25): Promise<UsageRecord[]> {
   return api<UsageRecord[]>(`/usage/records?limit=${limit}`);
 }
+
+// ── Project intelligence (knowledge, agents, research, artifacts) ────────────
+
+export type KnowledgeRecord = {
+  id: number; subject: string; content: string;
+  category: "fact" | "constraint" | "hypothesis" | "proposal" | "decision" | "preference";
+  source_type: string; source_ref: string; status: "proposed" | "accepted" | "rejected" | "superseded";
+  authority: "inferred" | "source_supported" | "user_stated" | "user_confirmed";
+  verified: boolean; supersedes_id: number | null; conflicts_with_id: number | null; reason: string; created_by: string; revision: number;
+};
+export type KnowledgeList = { revision: number; records: KnowledgeRecord[] };
+export type KnowledgeOp = { op: "add" | "revise" | "accept" | "reject"; subject?: string; content?: string; category?: string; source_type?: string; reason?: string; target_id?: number; authority?: string };
+
+export const listKnowledge = (projectId: number, status?: string) => api<KnowledgeList>(`/projects/${projectId}/knowledge${status ? `?status=${status}` : ""}`);
+export const patchKnowledge = (projectId: number, baseRevision: number, ops: KnowledgeOp[], summary = "") =>
+  api<{ revision: number; records: KnowledgeRecord[] }>(`/projects/${projectId}/knowledge/patch`, { method: "POST", body: JSON.stringify({ base_revision: baseRevision, ops, summary }) });
+export const knowledgeHistory = (projectId: number, recordId: number) => api<KnowledgeRecord[]>(`/projects/${projectId}/knowledge/${recordId}/history`);
+
+export type AgentRole = { role: string; label: string; kind: "chat" | "vision" | "embedding"; provider: string; model: string; enabled: boolean; mode: "off" | "shadow" | "apply"; options: Record<string, unknown>; default_provider: string; default_model: string; default_mode: "off" | "shadow" | "apply"; default_prompt: string };
+export const listAgentSettings = () => api<{ roles: AgentRole[] }>("/agent-settings");
+export const saveAgentSetting = (role: string, body: { provider: string; model: string; enabled: boolean; mode: string; options: Record<string, unknown> }) =>
+  api<AgentRole>(`/agent-settings/${role}`, { method: "PUT", body: JSON.stringify(body) });
+export const resetAgentSetting = (role: string) => api<{ ok: boolean }>(`/agent-settings/${role}`, { method: "DELETE" });
+export type ShadowReport = { counts: { already_known: number; new: number; conflicts: number; revisions: number }; total: number };
+export const getShadowReport = (projectId: number) => api<ShadowReport>(`/projects/${projectId}/knowledge-shadow`);
+export const getFeatures = () => api<{ chat_first_workspace: boolean; artifacts: boolean; research: boolean }>("/features");
+
+export type JobOut = { id: number; kind: string; status: "queued" | "running" | "succeeded" | "failed" | "dead" | "cancelled" | "superseded" | "awaiting_approval"; attempts: number; error: string; result: Record<string, unknown>; created_at: string; updated_at: string };
+export const listJobs = (projectId: number) => api<JobOut[]>(`/projects/${projectId}/jobs`);
+export const approveJob = (projectId: number, jobId: number) => api<{ approved: boolean }>(`/projects/${projectId}/jobs/${jobId}/approve`, { method: "POST" });
+export const rejectJob = (projectId: number, jobId: number) => api<{ rejected: boolean }>(`/projects/${projectId}/jobs/${jobId}/reject`, { method: "POST" });
+export const retryJob = (projectId: number, jobId: number) => api<JobOut>(`/projects/${projectId}/jobs/${jobId}/retry`, { method: "POST" });
+export type AgentEvent = { id: number; type: string; payload: Record<string, unknown>; created_at: string };
+export const replayEvents = (projectId: number, after: number) => api<{ events: AgentEvent[]; last_id: number }>(`/projects/${projectId}/agent-events?after=${after}`);
+
+export type SourceStatus = { source_id: number; state: "pending" | "processing" | "ready" | "partial" | "failed"; pages: { page: number; status: string; method: string; error: string }[]; failed_pages: number[]; pending_pages: number[]; pages_done: number; pages_total: number };
+export const getSourceStatus = (projectId: number, sourceId: number) => api<SourceStatus>(`/projects/${projectId}/sources/${sourceId}/status`);
+export const reprocessSource = (projectId: number, sourceId: number, pages?: number[]) => api<{ job_id: number | null }>(`/projects/${projectId}/sources/${sourceId}/reprocess`, { method: "POST", body: JSON.stringify({ pages: pages || [] }) });
+
+export type ResearchNote = { id: number; question: string; status: string; summary: string; findings: { claim: string; source_ids: number[]; confidence: string; evidence: string[] }[]; sources: { id: number; url: string; title: string; snippet: string; evidence_type: string; retrieved_at: string }[]; contradictions: { topic: string; source_ids: number[] }[]; gaps: string[]; implications: string[]; unsupported: string[]; researched_on: string; status_note: string };
+export const listResearch = (projectId: number) => api<ResearchNote[]>(`/projects/${projectId}/research`);
+export const requestResearch = (projectId: number, question: string, scope = "") => api<{ job_id: number | null; status: string }>(`/projects/${projectId}/research`, { method: "POST", body: JSON.stringify({ question, scope }) });
+export type SearchHit = { id: number; score: number; collection: string; ref_type: string; ref_id: number; kind: string; page: number | null; authority: string; content: string };
+export const searchProject = (projectId: number, query: string) => api<{ results: SearchHit[] }>(`/projects/${projectId}/search`, { method: "POST", body: JSON.stringify({ query }) });
+
+export type ArtifactStatus = "exploring" | "drafting" | "internal_review" | "user_review" | "approved" | "superseded";
+export type ArtifactSection = { id: string; title: string; body: string; status: "draft" | "accepted" };
+export type ArtifactCritiqueOut = { id: number; version: number; verdict: string; status: string; issues: { severity: string; dimension: string; rationale: string; suggestion: string; stance?: string; note?: string }[]; missing_evidence: string[] };
+export type ArtifactOut = { id: number; kind: string; title: string; status: ArtifactStatus; direction_group: string; version: number; stale: boolean; stale_reason: string; decision_reason: string; created_by: string; updated_at: string; sections?: ArtifactSection[]; critiques?: ArtifactCritiqueOut[] };
+export const listArtifacts = (projectId: number) => api<ArtifactOut[]>(`/projects/${projectId}/artifacts`);
+export const getArtifact = (projectId: number, id: number) => api<ArtifactOut>(`/projects/${projectId}/artifacts/${id}`);
+export const generateArtifacts = (projectId: number, body: { kind: string; instructions: string; count: number }) => api<{ job_id: number | null }>(`/projects/${projectId}/artifacts/generate`, { method: "POST", body: JSON.stringify(body) });
+export const editArtifactSection = (projectId: number, id: number, sectionId: string, body: string, baseVersion: number) => api<ArtifactOut>(`/projects/${projectId}/artifacts/${id}/sections/${sectionId}`, { method: "PATCH", body: JSON.stringify({ body, base_version: baseVersion }) });
+export const acceptArtifactSection = (projectId: number, id: number, sectionId: string, baseVersion: number, accepted = true) => api<ArtifactOut>(`/projects/${projectId}/artifacts/${id}/sections/${sectionId}/accept`, { method: "POST", body: JSON.stringify({ base_version: baseVersion, accepted }) });
+export const transitionArtifact = (projectId: number, id: number, to: ArtifactStatus) => api<ArtifactOut>(`/projects/${projectId}/artifacts/${id}/transition`, { method: "POST", body: JSON.stringify({ to }) });
+export const approveArtifact = (projectId: number, id: number, body: { reason: string; set_aside?: { artifact_id: number; reason: string }[]; override?: boolean }) => api<ArtifactOut>(`/projects/${projectId}/artifacts/${id}/approve`, { method: "POST", body: JSON.stringify(body) });
+export const acknowledgeArtifact = (projectId: number, id: number) => api<ArtifactOut>(`/projects/${projectId}/artifacts/${id}/acknowledge`, { method: "POST" });
+export const requestArtifactReview = (projectId: number, id: number) => api<{ job_id: number | null }>(`/projects/${projectId}/artifacts/${id}/review`, { method: "POST" });
