@@ -5,6 +5,9 @@
 !apps/api/
 !apps/api/pyproject.toml
 !apps/api/uv.lock
+!apps/api/alembic.ini
+!apps/api/migrations/
+!apps/api/migrations/**
 !apps/api/app/
 !apps/api/app/**
 !packages/

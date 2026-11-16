@@ -21,6 +21,9 @@ COPY apps/api/pyproject.toml apps/api/uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
 COPY apps/api/app ./app
+# Startup runs `alembic upgrade head`; the image needs the config and revisions.
+COPY apps/api/alembic.ini ./alembic.ini
+COPY apps/api/migrations ./migrations
 # Preserve the repository layout used by prompt and schema resource lookups.
 COPY packages/prompts /app/packages/prompts
 COPY packages/schemas /app/packages/schemas

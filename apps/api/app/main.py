@@ -20,7 +20,9 @@ logging.basicConfig(
 log = logging.getLogger("brandstack")
 
 settings = get_settings()
-Base.metadata.create_all(bind=engine)
+from app.db.migrations import legacy_tables, upgrade_to_head
+# Legacy tables are bootstrapped here; everything new ships as an Alembic revision.
+Base.metadata.create_all(bind=engine, tables=legacy_tables(Base.metadata))
 
 # Lightweight migration: add thread_id column to chat_messages if missing
 with engine.connect() as conn:
@@ -126,6 +128,9 @@ with engine.connect() as conn:
                 ), {"tid": tid, "pid": pid, "step": step})
             conn.commit()
             log.info(f"Migration: assigned orphaned chat messages to threads ({len(orphaned)} project/step combos)")
+
+
+upgrade_to_head(engine)
 
 
 @asynccontextmanager
