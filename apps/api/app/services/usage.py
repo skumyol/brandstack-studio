@@ -42,6 +42,15 @@ COST_PER_MILLION_TOKENS = {
 # Default fallback cost
 DEFAULT_COST = {"input": 50, "output": 150}
 
+# Storage unit is micro-cents (1/100,000 of a cent) for integer precision.
+# 1 dollar = 100 cents = 10,000,000 micro-cents. API responses speak dollars.
+MICRO_CENTS_PER_DOLLAR = 10_000_000
+
+
+def to_dollars(micro_cents: float) -> float:
+    """Convert stored micro-cents to dollars for API responses."""
+    return round((micro_cents or 0) / MICRO_CENTS_PER_DOLLAR, 6)
+
 
 def _estimate_cost(provider: str, model: str, input_tokens: int, output_tokens: int) -> float:
     """Estimate cost in micro-cents (1/100,000 of a cent) for storage precision."""
@@ -143,11 +152,15 @@ def get_usage_stats(
         by_day[day_key]["output_tokens"] += r.output_tokens
         by_day[day_key]["cost_estimate"] += r.cost_estimate
 
+    for grouped in (by_provider, by_model, by_day):
+        for entry in grouped.values():
+            entry["cost_estimate"] = to_dollars(entry["cost_estimate"])
+
     return {
         "total_requests": total_requests,
         "total_input_tokens": total_input,
         "total_output_tokens": total_output,
-        "total_cost_estimate": total_cost,
+        "total_cost_estimate": to_dollars(total_cost),
         "by_provider": by_provider,
         "by_model": by_model,
         "by_day": by_day,

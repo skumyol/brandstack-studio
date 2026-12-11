@@ -119,7 +119,7 @@ export function AgentSettings() {
   }, []);
   const load = useCallback(async () => {
     setLoading(true); setError("");
-    try { const result = await listAgentSettings(); setRoles(result.roles); }
+    try { const result = await listAgentSettings(); setRoles(Array.isArray(result?.roles) ? result.roles : []); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load AI team settings."); }
     finally { setLoading(false); }
   }, []);

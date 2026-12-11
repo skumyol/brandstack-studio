@@ -42,7 +42,7 @@ export default function Home() {
           <Link href="/register" className="editorial-link">Start your first project <ArrowRight size={17} aria-hidden="true" /></Link>
         </div>
       </section>
-      <footer className="entry-footer"><div className="editorial-container"><span>For hotel, retail, and place branding.</span><Link href="/" aria-label="BrandStack Studio"><BrandWordmark /></Link></div></footer>
+      <footer className="entry-footer"><div className="editorial-container"><Link href="/" aria-label="BrandStack Studio"><BrandWordmark /></Link></div></footer>
     </main>
   );
 }

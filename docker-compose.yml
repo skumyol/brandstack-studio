@@ -33,7 +33,7 @@ services:
         - NEXT_PUBLIC_API_BASE_URL=/api
     container_name: brandstack-web
     ports:
-      - "4567:4567"
+      - "127.0.0.1:4567:4567"
     environment:
       - NEXT_PUBLIC_API_BASE_URL=/api
       - BACKEND_INTERNAL_URL=http://api:8765

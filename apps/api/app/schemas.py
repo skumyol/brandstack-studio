@@ -366,7 +366,7 @@ class UsageRecordOut(BaseModel):
     workflow_step: str
     input_tokens: int
     output_tokens: int
-    cost_estimate: int
+    cost_estimate: float  # dollars (storage is micro-cents; router converts)
     created_at: datetime
     class Config:
         from_attributes = True

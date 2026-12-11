@@ -137,6 +137,23 @@ async def test_hermes_usage_keeps_its_own_label(db_session, user_with_keys):
     assert {r.provider for r in db_session.query(UsageRecord).all()} == {"openrouter", "hermes"}
 
 
+def test_usage_api_reports_cost_in_dollars(client, auth_headers, auth_token, db_session):
+    """Regression: stored micro-cents leaked into the API as dollars ($404,737 for $0.04)."""
+    from app.services.usage import record_usage
+    _, user_id = auth_token
+    db_session.query(UsageRecord).delete()
+    db_session.commit()
+    # deepseek-chat: 14c / 28c per 1M tokens. 1M in + 0 out = $0.14.
+    record_usage(db_session, user_id, 1, "deepseek", "deepseek-chat",
+                 input_tokens=1_000_000, output_tokens=0)
+    db_session.commit()
+    stats = client.get("/usage?days=365", headers=auth_headers).json()
+    assert stats["total_cost_estimate"] == pytest.approx(0.14)
+    assert stats["by_provider"]["deepseek"]["cost_estimate"] == pytest.approx(0.14)
+    [record] = client.get("/usage/records", headers=auth_headers).json()
+    assert record["cost_estimate"] == pytest.approx(0.14)
+
+
 def test_critique_endpoint_records_usage(client, auth_headers, db_session):
     project = client.post("/projects", json={"name": "Morrow House"}, headers=auth_headers).json()
     output = client.post(f"/projects/{project['id']}/outputs", json={"title": "Route", "output_type": "positioning", "content_markdown": "A route."}, headers=auth_headers).json()

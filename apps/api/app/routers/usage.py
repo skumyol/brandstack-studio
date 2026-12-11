@@ -6,7 +6,7 @@ from app.db.session import get_db
 from app.deps import get_current_user
 from app.models import UsageRecord, User
 from app.schemas import UsageRecordOut, UsageStatsOut
-from app.services.usage import get_usage_stats
+from app.services.usage import get_usage_stats, to_dollars
 
 router = APIRouter(prefix="/usage", tags=["usage"])
 
@@ -31,4 +31,9 @@ def usage_records(
     records = db.query(UsageRecord).filter(
         UsageRecord.user_id == user.id,
     ).order_by(UsageRecord.created_at.desc()).limit(limit).all()
-    return [UsageRecordOut.model_validate(r) for r in records]
+    out = []
+    for r in records:
+        item = UsageRecordOut.model_validate(r)
+        item.cost_estimate = to_dollars(r.cost_estimate)
+        out.append(item)
+    return out

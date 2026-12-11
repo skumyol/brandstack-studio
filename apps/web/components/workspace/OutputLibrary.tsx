@@ -378,7 +378,7 @@ export function OutputLibrary({ projectId, outputs, reload }: { projectId: numbe
                     {statusOptions.map(s => <option key={s} value={s}>{humanize(s)}</option>)}
                   </select>}
                 />
-                <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">{output.content_markdown.replace(/^#{1,6}\s+/gm, "").replace(/[*_`]/g, "").replace(/^[-*]\s+/gm, "")} </p>
+                <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted">{output.content_markdown.replace(/^#{1,6}\s+/gm, "").replace(/[*_`]/g, "").replace(/^\s*[-*_]{3,}\s*$/gm, " ").replace(/^[-*]\s+/gm, "").replace(/\|/g, " ").replace(/\s+/g, " ").trim()} </p>
                 <div className="mt-3 flex flex-wrap items-center gap-x-1 gap-y-1 border-t border-line pt-2 text-xs [&>button]:flex [&>button]:min-h-8 [&>button]:items-center [&>button]:rounded-md [&>button]:px-2 [&>button:hover]:bg-stonepanel">
                   <select className="min-h-8 rounded border border-line bg-transparent px-1 text-xs text-muted" aria-label="Critique mode" value={critiqueMode} onChange={e => setCritiqueMode(e.target.value)}>
                     <option value="red_team">Red team</option>
